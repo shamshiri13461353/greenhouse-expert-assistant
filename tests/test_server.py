@@ -204,6 +204,15 @@ def test_public_registration_is_throttled_per_source_ip(app_client):
     assert blocked.status_code == 429
 
 
+def test_login_normalizes_username_whitespace(app_client):
+    response = app_client.post(
+        "/api/login",
+        json={"username": " expert-test ", "password": "expert-password"},
+    )
+    assert response.status_code == 200
+    assert response.json()["role"] == "expert"
+
+
 def test_login_is_throttled_after_repeated_failures(app_client):
     for _ in range(10):
         response = app_client.post("/api/login", json={"username": "missing-user", "password": "wrong-password"})
