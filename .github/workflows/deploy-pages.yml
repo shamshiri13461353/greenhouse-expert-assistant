@@ -1,12 +1,6 @@
 name: Deploy preview to GitHub Pages
 
 on:
-  push:
-    branches:
-      - audit/approval-flow-hardening
-    paths:
-      - "public/**"
-      - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
 permissions:
