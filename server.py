@@ -20,7 +20,10 @@ def db():
     cols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
     if "role" not in cols: c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'expert'")
     c.execute("""CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,gh_name TEXT,crop TEXT,stage TEXT,env TEXT,symptoms TEXT,diagnoses TEXT,ai_labels TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
-    c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,raw_ai TEXT NOT NULL DEFAULT '{}',created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
+    dataset_cols = {r[1] for r in c.execute("PRAGMA table_info(dataset)")}
+    if "raw_ai" not in dataset_cols:
+        c.execute("ALTER TABLE dataset ADD COLUMN raw_ai TEXT NOT NULL DEFAULT '{}'")
     c.execute("""CREATE TABLE IF NOT EXISTS case_submissions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,client_uid TEXT NOT NULL,crop TEXT NOT NULL,stage TEXT DEFAULT '',diagnosis TEXT NOT NULL,note TEXT DEFAULT '',image TEXT NOT NULL,raw_ai TEXT DEFAULT '{}',status TEXT NOT NULL DEFAULT 'pending',reviewer_id INTEGER,reviewed_at REAL,review_note TEXT DEFAULT '',created REAL NOT NULL,UNIQUE(user_id,client_uid))""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_cases_status_created ON case_submissions(status,created)")
     c.commit()
@@ -146,6 +149,8 @@ def pending_cases(user=Depends(admin)):
 def review_case(case_id: int, review: ReviewIn, user=Depends(admin)):
     if review.action not in ("approve","reject"): raise HTTPException(400,"عملیات نامعتبر است.")
     with db() as con:
+        # قفل نوشتن SQLite از رقابت دو درخواست بازبینی جلوگیری می‌کند.
+        con.execute("BEGIN IMMEDIATE")
         row=con.execute("SELECT * FROM case_submissions WHERE id=?",(case_id,)).fetchone()
         if not row: raise HTTPException(404,"پرونده پیدا نشد.")
         if row["status"] != "pending": raise HTTPException(409,"این پرونده قبلاً بررسی شده است.")
@@ -153,10 +158,12 @@ def review_case(case_id: int, review: ReviewIn, user=Depends(admin)):
         if review.action == "approve":
             diagnosis=(review.diagnosis or row["diagnosis"]).strip()
             if not diagnosis: raise HTTPException(400,"تشخیص نهایی الزامی است.")
-            con.execute("INSERT OR IGNORE INTO dataset(user_id,client_uid,crop,stage,diagnosis,note,image,created,synced) VALUES(?,?,?,?,?,?,?,?,?)",(row["user_id"],f"approved-{case_id}",row["crop"],row["stage"],diagnosis,row["note"],row["image"],now,now))
-            con.execute("UPDATE case_submissions SET status='approved',diagnosis=?,reviewer_id=?,reviewed_at=?,review_note=? WHERE id=?",(diagnosis,user["id"],now,review.note,case_id))
+            con.execute("INSERT OR IGNORE INTO dataset(user_id,client_uid,crop,stage,diagnosis,note,image,raw_ai,created,synced) VALUES(?,?,?,?,?,?,?,?,?,?)",(row["user_id"],f"approved-{case_id}",row["crop"],row["stage"],diagnosis,row["note"],row["image"],row["raw_ai"] or "{}",now,now))
+            cur=con.execute("UPDATE case_submissions SET status='approved',diagnosis=?,reviewer_id=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",(diagnosis,user["id"],now,review.note,case_id))
         else:
-            con.execute("UPDATE case_submissions SET status='rejected',reviewer_id=?,reviewed_at=?,review_note=? WHERE id=?",(user["id"],now,review.note,case_id))
+            cur=con.execute("UPDATE case_submissions SET status='rejected',reviewer_id=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",(user["id"],now,review.note,case_id))
+        if cur.rowcount != 1:
+            raise HTTPException(409,"وضعیت پرونده هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید.")
         con.commit()
     return {"ok":True,"status":review.action}
 
@@ -174,8 +181,14 @@ def ds_stats(user=Depends(auth)):
 
 @app.get("/api/dataset")
 def approved_dataset(limit: int=100, user=Depends(auth)):
-    with db() as con: rows=con.execute("SELECT id,crop,stage,diagnosis,note,image,created FROM dataset ORDER BY created DESC LIMIT ?",(max(1,min(limit,500)),)).fetchall()
-    return [dict(r) for r in rows]
+    with db() as con: rows=con.execute("SELECT id,crop,stage,diagnosis,note,image,raw_ai,created FROM dataset ORDER BY created DESC LIMIT ?",(max(1,min(limit,500)),)).fetchall()
+    result=[]
+    for r in rows:
+        item=dict(r)
+        try: item["raw_ai"]=json.loads(item.get("raw_ai") or "{}")
+        except (TypeError, ValueError): item["raw_ai"]={}
+        result.append(item)
+    return result
 
 @app.delete("/api/dataset/{uid}")
 def ds_delete(uid: str, user=Depends(admin)):
