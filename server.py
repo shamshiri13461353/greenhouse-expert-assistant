@@ -190,9 +190,12 @@ def setup_admin():
     if len(username) < 3 or len(username) > 80 or len(password) < 8 or len(password) > 200:
         raise RuntimeError("مشخصات مدیر اولیه خارج از محدوده مجاز است.")
     with db() as con:
-        row = con.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
+        row = con.execute("SELECT id,pwhash FROM users WHERE username=?", (username,)).fetchone()
         if row:
-            con.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
+            if not verify_pw(password, row["pwhash"] or ""):
+                con.execute("UPDATE users SET role='admin',pwhash=?,name='مدیر سامانه' WHERE id=?", (hash_pw(password), row["id"]))
+            else:
+                con.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
         else:
             con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'admin')", (username, hash_pw(password), "مدیر سامانه", time.time()))
         con.commit()
