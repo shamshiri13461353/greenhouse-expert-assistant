@@ -81,7 +81,10 @@ function readEnv() {
   return {
     tempDay: $("tempDay").value, tempNight: $("tempNight").value,
     humidity: $("humidity").value, ec: $("ec").value,
-    ph: $("ph").value, ventilation: $("ventilation").value,
+    ph: $("ph").value, ecDrain: $("ecDrain").value,
+    phDrain: $("phDrain").value, ecWater: $("ecWater").value,
+    drainagePct: $("drainagePct").value, irrigations: $("irrigations").value,
+    substrate: $("substrate").value, ventilation: $("ventilation").value,
   };
 }
 function renderEnvHint() {
@@ -91,12 +94,14 @@ function renderEnvHint() {
   if (+d.tempNight < 14) tips.push("دمای شب پایین است — ریسک تنش سرمایی و پنجه‌گاوی");
   if (+d.humidity >= 85) tips.push("رطوبت بالاست — ریسک بیماری‌های قارچی");
   if (+d.humidity < 50) tips.push("رطوبت پایین است — شرایط مساعد کنه قرمز");
-  if (+d.ec >= 3.5) tips.push("EC بالاست — ریسک شوری و آند");
+  if (+d.ec >= 3.5) tips.push("EC محلول ورودی بالاست — ریسک افزایش فشار اسمزی");
+  if (+d.ecDrain > 0 && +d.ec > 0 && (+d.ecDrain - +d.ec) >= 0.5) tips.push("EC زه‌آب دست‌کم ۰٫۵ واحد بالاتر از ورودی است — احتمال انباشت نمک در ناحیه ریشه؛ روند چند نوبت را بررسی کنید");
+  if (d.drainagePct !== "" && +d.drainagePct < 10) tips.push("درصد زه‌آب ثبت‌شده پایین است — کفایت آبشویی و یکنواختی آبیاری را بررسی کنید");
   if (+d.ph >= 7) tips.push("pH قلیایی است — ریسک کمبود آهن، منیزیم، روی و منگنز");
   if (+d.ph > 0 && +d.ph < 5.5) tips.push("pH اسیدی است — ریسک کمبود مولیبدن و سمیت عناصر");
   $("envHint").textContent = tips.length ? "⚠️ هشدار محیطی: " + tips.join(" · ") : "✅ شرایط محیطی ثبت‌شده در محدوده متعارف است.";
 }
-["tempDay","tempNight","humidity","ec","ph","ventilation"].forEach(id =>
+["tempDay","tempNight","humidity","ec","ph","ecDrain","phDrain","ecWater","drainagePct","irrigations","substrate","ventilation"].forEach(id =>
   $(id).addEventListener("input", renderEnvHint));
 $("back1").addEventListener("click", () => showStep("step-setup"));
 $("toStep3").addEventListener("click", () => { renderSymList(); showStep("step-sym"); });
@@ -216,7 +221,11 @@ function renderReport() {
       <tr><th>مرحله رشد</th><td>${STAGES[state.stage]}</td></tr>
       <tr><th>دمای روز / شب</th><td>${e.tempDay ? fa(e.tempDay) : "—"} / ${e.tempNight ? fa(e.tempNight) : "—"} °C</td></tr>
       <tr><th>رطوبت نسبی</th><td>${e.humidity ? fa(e.humidity) + "٪" : "—"}</td></tr>
-      <tr><th>EC / pH</th><td>${e.ec || "—"} / ${e.ph || "—"}</td></tr>
+      <tr><th>EC / pH محلول ورودی</th><td>${e.ec || "—"} / ${e.ph || "—"}</td></tr>
+      <tr><th>EC / pH زه‌آب</th><td>${e.ecDrain || "—"} / ${e.phDrain || "—"}</td></tr>
+      <tr><th>EC آب خام</th><td>${e.ecWater || "—"}</td></tr>
+      <tr><th>درصد زه‌آب / نوبت آبیاری</th><td>${e.drainagePct || "—"}٪ / ${e.irrigations || "—"}</td></tr>
+      <tr><th>بستر کشت</th><td>${{coco_perlite:"کوکوپیت / پرلیت",rockwool:"راک‌وول",soil:"خاک",other:"سایر"}[e.substrate] || "—"}</td></tr>
       <tr><th>تهویه</th><td>${{ok:"مطلوب",poor:"ضعیف",none:"ناکافی"}[e.ventilation]}</td></tr>
     </tbody></table>
     <h3 class="rep-sec">تشخیص‌ها و توصیه‌ها</h3>
