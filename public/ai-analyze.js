@@ -112,12 +112,32 @@ const AI = {
   },
 
   async toDataURL(url) {
-    const blob = await fetch(url).then(r => r.blob());
-    return await new Promise(res => {
-      const fr = new FileReader();
-      fr.onload = () => res(fr.result.split(",")[1]);
-      fr.readAsDataURL(blob);
+    const blob = await fetch(url).then(r => {
+      if (!r.ok) throw new Error("بارگذاری تصویر برای تحلیل ناموفق بود.");
+      return r.blob();
     });
+    if (!blob.type.startsWith("image/")) throw new Error("فایل انتخاب‌شده تصویر معتبر نیست.");
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = objectUrl;
+      });
+      // Normalize every supported image to JPEG because the server AI proxy
+      // sends image/jpeg to providers. Resize to keep payloads within limits.
+      const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("پردازش تصویر در این مرورگر پشتیبانی نمی‌شود.");
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.86).split(",")[1];
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
   },
 
   // تصویر را پیش از قرارگرفتن در صف سرور به JPEG کم‌حجم تبدیل می‌کند.
