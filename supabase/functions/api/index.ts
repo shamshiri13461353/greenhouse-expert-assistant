@@ -54,8 +54,8 @@ async function auth(req: Request, admin = false) {
 const ts = (v: string | null | undefined) => v ? new Date(v).getTime() / 1000 : now();
 function pathOf(req: Request) {
   const p = new URL(req.url).pathname;
-  const i = p.indexOf("/api");
-  return i >= 0 ? p.slice(i) : p;
+  const marker = "/functions/v1/api";
+  return p.startsWith(marker) ? (p.slice(marker.length) || "/") : p;
 }
 async function handle(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
