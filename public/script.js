@@ -58,7 +58,7 @@ document.querySelectorAll(".crop-card").forEach(card => {
 });
 $("cropBadge").addEventListener("click", () => {
   if (!confirm("محصول تغییر کند؟ علائم انتخاب‌شده‌ی این بازدید پاک می‌شود.")) return;
-  state.crop = null; state.symptoms.clear(); state.confirmed = [];
+  state.crop = null; state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = [];
   $("cropBadge").hidden = true;
   $("appSub").textContent = "ابتدا محصول را انتخاب کنید";
   showStep("step-crop");
