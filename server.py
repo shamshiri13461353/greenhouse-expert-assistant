@@ -210,8 +210,9 @@ def register(c: Cred, request: Request):
 @app.post("/api/login")
 def login(c: Cred, request: Request):
     now = time.time()
+    username = c.username.strip()
     client_ip = request.client.host if request.client else "unknown"
-    identity = hashlib.sha256((c.username.strip().casefold() + "|" + client_ip).encode()).hexdigest()
+    identity = hashlib.sha256((username.casefold() + "|" + client_ip).encode()).hexdigest()
     with db() as con:
         attempt = con.execute("SELECT * FROM login_attempts WHERE identity=?", (identity,)).fetchone()
         if attempt and attempt["locked_until"] > now:
@@ -219,7 +220,7 @@ def login(c: Cred, request: Request):
         if attempt and now - attempt["window_start"] > 900:
             con.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
             attempt = None
-        row = con.execute("SELECT * FROM users WHERE username=?", (c.username,)).fetchone()
+        row = con.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         if not row or not verify_pw(c.password, row["pwhash"] or ""):
             count = (attempt["attempts"] if attempt else 0) + 1
             start = attempt["window_start"] if attempt else now
