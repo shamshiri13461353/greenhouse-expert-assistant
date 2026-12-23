@@ -36,15 +36,28 @@ async function ensureAdminAccount() {
   }
   if (!adminBootstrap) {
     adminBootstrap = (async () => {
-      const { error: insertError } = await db.from("app_users").upsert({
-        username,
-        password_hash: await pwHash(password),
-        display_name: "مدیر سامانه",
-        role: "admin",
-      }, { onConflict: "username", ignoreDuplicates: true });
-      if (insertError) throw new Error("ایجاد حساب مدیر اولیه ناموفق بود.");
-      const { error: promoteError } = await db.from("app_users").update({ role: "admin" }).eq("username", username);
-      if (promoteError) throw new Error("تنظیم نقش مدیر اولیه ناموفق بود.");
+      const { data: existing, error: lookupError } = await db.from("app_users")
+        .select("id,password_hash,role").eq("username", username).maybeSingle();
+      if (lookupError) throw new Error("بررسی حساب مدیر اولیه ناموفق بود.");
+      if (!existing) {
+        const { error: insertError } = await db.from("app_users").upsert({
+          username,
+          password_hash: await pwHash(password),
+          display_name: "مدیر سامانه",
+          role: "admin",
+        }, { onConflict: "username", ignoreDuplicates: true });
+        if (insertError) throw new Error("ایجاد حساب مدیر اولیه ناموفق بود.");
+      }
+      const { data: current, error: currentError } = await db.from("app_users")
+        .select("id,password_hash,role").eq("username", username).maybeSingle();
+      if (currentError || !current) throw new Error("دریافت حساب مدیر اولیه ناموفق بود.");
+      const updates: Record<string, string> = {};
+      if (!(await verifyPw(password, current.password_hash))) updates.password_hash = await pwHash(password);
+      if (current.role !== "admin") updates.role = "admin";
+      if (Object.keys(updates).length) {
+        const { error: updateError } = await db.from("app_users").update(updates).eq("id", current.id);
+        if (updateError) throw new Error("به‌روزرسانی حساب مدیر اولیه ناموفق بود.");
+      }
     })().catch(error => {
       adminBootstrap = null;
       throw error;
