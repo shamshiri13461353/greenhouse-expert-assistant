@@ -286,3 +286,9 @@ def test_a2wsgi_adapter_exposes_asgi_app_as_wsgi():
     body = b"".join(ASGIMiddleware(tiny_asgi)(environ, start_response))
     assert result["status"].startswith("200")
     assert body == b"passenger-ok"
+
+
+def test_global_request_body_limit_returns_413(app_client, monkeypatch):
+    monkeypatch.setattr(server, "MAX_REQUEST_BODY_BYTES", 100)
+    response = app_client.post("/api/login", content=b"x" * 101, headers={"content-type": "application/json"})
+    assert response.status_code == 413
