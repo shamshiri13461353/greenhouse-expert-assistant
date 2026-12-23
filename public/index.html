@@ -15,13 +15,18 @@
       <p class="sub" id="appSub">ابتدا محصول را انتخاب کنید</p>
     </div>
   </div>
-  <button id="cropBadge" class="badge-crop" hidden title="تغییر محصول"></button>
+  <div class="brand-tag">نسخه تخصصی کارشناس</div><button id="cropBadge" class="badge-crop" hidden title="تغییر محصول"></button>
 </header>
 
 <main id="app">
 
   <!-- دروازه ورود: انتخاب محصول -->
   <section id="step-crop" class="step active">
+    <section class="welcome-hero">
+      <div class="hero-copy"><span class="eyebrow">GREENHOUSE DIAGNOSTIC ASSISTANT</span><h2>از مشاهده علائم تا تشخیص مستند</h2><p>ابزار تخصصی پشتیبان تصمیم برای ارزیابی نارسایی‌های تغذیه‌ای، تنش‌های محیطی، مشکلات ریشه، آفات و بیماری‌های گلخانه‌ای.</p><div class="hero-points"><span>تحلیل افتراقی</span><span>ارزیابی ریشه و تغذیه</span><span>گزارش بازدید</span></div></div>
+      <div class="hero-mark" aria-hidden="true"><span>🌱</span><small>PLANT HEALTH</small></div>
+    </section>
+    <div class="section-kicker">شروع ارزیابی</div>
     <h2 class="step-title">محصول هدف این بازدید کدام است؟</h2>
     <p class="hint">پایگاه دانش فقط برای همین محصول فعال می‌شود — علائم، عارضه‌ها و توصیه‌ها همگی اختصاصی همین محصول نمایش داده خواهند شد.</p>
     <div class="crop-grid">
@@ -67,9 +72,10 @@
       </div>
       <details class="ai-settings">
         <summary>⚙ تنظیمات هوش مصنوعی (اتصال امن از طریق سرور)</summary>
-        <p class="hint" id="aiServerConfigStatus">وضعیت سرویس پس از ورود به حساب سرور بررسی می‌شود.</p>
+        
         <div class="field"><span>سرویس و کلید API</span>
-          <p class="hint">ارائه‌دهنده، مدل و کلید فقط در تنظیمات محیطی سرور تعیین می‌شوند؛ کلید در این دستگاه یا مرورگر ذخیره نمی‌شود.</p>
+          <p class="hint">کلید API هرگز در مرورگر وارد نمی‌شود. مدیر فنی باید آن را در متغیرهای محرمانه سرور تنظیم کند.</p>
+        <div class="ai-connection"><span class="status-dot" aria-hidden="true"></span><span id="aiServerConfigStatus">آدرس API را وارد و اتصال را بررسی کنید.</span></div>
         </div>
         <div class="field"><span>کیفیت تحلیل عکس</span>
           <div class="chips">
@@ -88,7 +94,9 @@
       <details class="ai-settings">
         <summary>☁ حساب سرور و همگام‌سازی</summary>
         <label class="field"><span>آدرس سرور (اختیاری)</span>
-          <input id="srvUrl" type="url" placeholder="https://myhost.example.com">
+          <input id="srvUrl" type="url" placeholder="https://api.example.com" autocomplete="url">
+          <small class="hint">آدرس اصلی API را وارد کنید؛ بدون افزودن ‎/api‎. نسخه GitHub Pages به‌تنهایی سرور پردازش ندارد.</small>
+          <div class="row"><button class="btn ghost grow" id="saveApiUrl" type="button">ذخیره آدرس API</button><button class="btn ghost grow" id="checkApiBtn" type="button">بررسی اتصال</button></div>
         </label>
         <div id="srvLoginBox">
           <div class="grid2">
@@ -214,7 +222,7 @@
         <button class="btn ghost" id="photoBtn" type="button">انتخاب عکس از گالری / دوربین</button>
         <button class="btn primary" id="aiAnalyzeBtn" type="button">🤖 تحلیل با هوش مصنوعی</button>
       </div>
-      <p class="hint" id="aiStatus"></p>
+      <div class="ai-status-panel"><span class="status-dot"></span><p class="hint" id="aiStatus">ابتدا اتصال API و حساب کاربری را بررسی کنید.</p></div>
       <div id="aiResult"></div>
       <div id="photoStrip"></div>
     </div>
