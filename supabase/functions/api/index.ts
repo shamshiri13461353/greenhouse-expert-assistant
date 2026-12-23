@@ -178,20 +178,20 @@ async function handle(req: Request) {
   if (method === "POST" && review) {
     const user = await auth(req, true), id = Number(review[1]), b = await readJson(req);
     if (!["approve", "reject"].includes(b.action)) return err(400, "عملیات نامعتبر است.");
-    const { data: row } = await db.from("case_submissions").select("*").eq("id", id).eq("status", "pending").maybeSingle();
-    if (!row) return err(409, "پرونده پیدا نشد یا قبلاً بررسی شده است.");
-    if (b.action === "approve") {
-      const diagnosis = String(b.diagnosis || row.diagnosis).trim();
-      if (!diagnosis) return err(400, "تشخیص نهایی الزامی است.");
-      const { error: insertError } = await db.from("dataset").insert({ user_id: row.user_id, client_uid: "approved-" + id, crop: row.crop, stage: row.stage, diagnosis, note: row.note, image: row.image, raw_ai: row.raw_ai || {} });
-      if (insertError) return err(500, "افزودن به دیتاست مرکزی انجام نشد.");
-      const { data: updated } = await db.from("case_submissions").update({ status: "approved", diagnosis, reviewer_id: user.id, reviewed_at: new Date().toISOString(), review_note: b.note || "" }).eq("id", id).eq("status", "pending").select("id");
-      if (!updated?.length) { await db.from("dataset").delete().eq("client_uid", "approved-" + id); return err(409, "وضعیت پرونده هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید."); }
-    } else {
-      const { data: updated } = await db.from("case_submissions").update({ status: "rejected", reviewer_id: user.id, reviewed_at: new Date().toISOString(), review_note: b.note || "" }).eq("id", id).eq("status", "pending").select("id");
-      if (!updated?.length) return err(409, "وضعیت پرونده هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید.");
+    const { data, error } = await db.rpc("review_case_atomic", {
+      p_case_id: id,
+      p_reviewer_id: user.id,
+      p_action: b.action,
+      p_diagnosis: b.diagnosis || null,
+      p_note: b.note || "",
+    });
+    if (error) {
+      if (error.code === "P0002") return err(404, "پرونده پیدا نشد.");
+      if (error.code === "P0001") return err(409, "این پرونده قبلاً بررسی شده است.");
+      if (error.code === "22023") return err(400, "عملیات یا تشخیص نهایی معتبر نیست.");
+      return err(500, "ثبت نتیجه بررسی ناموفق بود.");
     }
-    return json({ ok: true, status: b.action });
+    return json(data || { ok: true, status: b.action });
   }
   if (method === "POST" && path === "/api/dataset/sync") return err(403, "ثبت مستقیم دیتاست غیرفعال است؛ پرونده باید برای تأیید مدیر ارسال شود.");
   if (method === "GET" && path === "/api/dataset/stats") {
