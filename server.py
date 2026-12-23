@@ -8,6 +8,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(__file__)
+PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DB = os.path.join(BASE_DIR, "server.db")
 app = FastAPI(title="Dastyar Karshenas Backend")
 CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
@@ -347,4 +348,4 @@ def ds_delete(uid: str, user=Depends(admin)):
 @app.get("/healthz")
 def health(): return {"status":"ok","users_db":os.path.exists(DB)}
 
-app.mount("/", StaticFiles(directory=BASE_DIR,html=True),name="root")
+app.mount("/", StaticFiles(directory=PUBLIC_DIR,html=True),name="root")
