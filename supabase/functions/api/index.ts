@@ -148,7 +148,7 @@ async function handle(req: Request) {
     const username = String(b.username || "").trim(), password = String(b.password || "");
     const displayName = String(b.name || username);
     if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200 || displayName.length > 120) return err(req, 400, "نام کاربری یا مشخصات حساب از محدوده مجاز خارج است.");
-    const ip = req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
+    const ip = req.headers.get("cf-connecting-ip") || "unknown";
     const identity = await sha("register|" + ip);
     const { data: registrationAllowed, error: rateError } = await db.rpc("consume_registration_attempt", {
       p_identity_hash: identity,
@@ -169,7 +169,7 @@ async function handle(req: Request) {
   }
   if (method === "POST" && path === "/api/login") {
     const b = await readJson(req), username = String(b.username || "").trim(), password = String(b.password || "");
-    const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "unknown";
+    const ip = req.headers.get("cf-connecting-ip") || "unknown";
     const identity = await sha(username.toLocaleLowerCase() + "|" + ip);
     const { data: attempt } = await db.from("login_attempts").select("*").eq("identity_hash", identity).maybeSingle();
     if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now()) return err(req, 429, "تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.");
@@ -179,8 +179,11 @@ async function handle(req: Request) {
     }
     const { data: user } = await db.from("app_users").select("*").eq("username", username).maybeSingle();
     if (!user || !(await verifyPw(password, user.password_hash))) {
-      const count = (current?.attempts || 0) + 1;
-      await db.from("login_attempts").upsert({ identity_hash: identity, attempts: count, window_start: current?.window_start || new Date().toISOString(), locked_until: count >= 10 ? new Date(Date.now() + 900000).toISOString() : new Date(0).toISOString() });
+      const { error: failureError } = await db.rpc("record_login_failure", {
+        p_identity_hash: identity,
+        p_limit: 10,
+      });
+      if (failureError) return err(req, 500, "ثبت تلاش ناموفق ورود انجام نشد.");
       return err(req, 401, "نام کاربری یا گذرواژه اشتباه است.");
     }
     await db.from("login_attempts").delete().eq("identity_hash", identity);
