@@ -135,6 +135,7 @@ const AI = {
     if (!images || !images.length || images.length > 3) throw new Error("برای تحلیل، یک تا سه تصویر انتخاب کنید.");
     const status = await AI.refreshServerStatus();
     if (!status.configured) throw new Error(status.message || "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
+    if (!SYNC.token()) throw new Error("برای تحلیل عکس ابتدا وارد حساب کاربری شوید.");
     const prompt = AI.buildPrompt();
     const detail = AI.cfg?.quality === "high" ? "high" : "low";
     const b64List = await Promise.all(images.map(pf => AI.toDataURL(pf.url)));
