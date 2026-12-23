@@ -143,3 +143,47 @@ def test_cors_does_not_allow_arbitrary_origins_by_default(app_client):
         },
     )
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_ai_proxy_uses_server_key_and_returns_only_provider_metadata(app_client, monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "openai")
+    monkeypatch.setenv("DK_AI_API_KEY", "server-secret-test-key")
+    monkeypatch.setenv("DK_AI_MODEL", "gpt-test-model")
+    captured = {}
+
+    async def fake_generate(url, headers, payload):
+        captured.update(url=url, headers=headers, payload=payload)
+        return {"choices": [{"message": {"content": '{"diagnoses": []}'}}]}
+
+    monkeypatch.setattr(server, "_ai_generate", fake_generate)
+    status = app_client.get("/api/ai/status", headers=auth("expert-token"))
+    assert status.status_code == 200
+    assert status.json() == {"configured": True, "provider": "openai", "model": "gpt-test-model"}
+    assert "key" not in status.text and "server-secret-test-key" not in status.text
+
+    response = app_client.post(
+        "/api/ai/analyze",
+        json={"prompt": "لطفاً تصویر گیاه را با توجه به زمینه گلخانه تحلیل کن.", "images": ["A" * 64], "detail": "high"},
+        headers=auth("expert-token"),
+    )
+    assert response.status_code == 200
+    assert response.json()["text"] == '{"diagnoses": []}'
+    assert captured["headers"]["Authorization"] == "Bearer server-secret-test-key"
+    assert captured["payload"]["model"] == "gpt-test-model"
+    assert "server-secret-test-key" not in response.text
+
+
+def test_ai_proxy_requires_login_and_rejects_oversized_images(app_client, monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "openai")
+    monkeypatch.setenv("DK_AI_API_KEY", "server-secret-test-key")
+    unauth = app_client.post(
+        "/api/ai/analyze",
+        json={"prompt": "لطفاً تصویر گیاه را با توجه به زمینه گلخانه تحلیل کن.", "images": ["A" * 64]},
+    )
+    assert unauth.status_code == 401
+    oversized = app_client.post(
+        "/api/ai/analyze",
+        json={"prompt": "لطفاً تصویر گیاه را با توجه به زمینه گلخانه تحلیل کن.", "images": ["A" * 5_500_001]},
+        headers=auth("expert-token"),
+    )
+    assert oversized.status_code == 413
