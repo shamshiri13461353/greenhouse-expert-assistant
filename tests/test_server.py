@@ -311,3 +311,10 @@ def test_global_request_body_limit_returns_413(app_client, monkeypatch):
     monkeypatch.setattr(server, "MAX_REQUEST_BODY_BYTES", 100)
     response = app_client.post("/api/login", content=b"x" * 101, headers={"content-type": "application/json"})
     assert response.status_code == 413
+
+
+def test_global_request_body_limit_also_covers_chunked_requests(app_client, monkeypatch):
+    monkeypatch.setattr(server, "MAX_REQUEST_BODY_BYTES", 100)
+    chunks = iter([b"x" * 60, b"x" * 60])
+    response = app_client.post("/api/login", content=chunks, headers={"content-type": "application/json"})
+    assert response.status_code == 413
