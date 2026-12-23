@@ -378,7 +378,7 @@ function renderSession() {
 }
 $("srvUrl").value = localStorage.getItem("srv_url") || "";
 function saveApiUrl() {
-  const raw = $("srvUrl").value.trim().replace(/\\/+$/, "");
+  const raw = $("srvUrl").value.trim().replace(/\/+$/, "");
   if (!raw) {
     localStorage.removeItem("srv_url");
     AI.serverStatus = null;
