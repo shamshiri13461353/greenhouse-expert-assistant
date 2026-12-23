@@ -325,56 +325,31 @@ $("aiAnalyzeBtn").addEventListener("click", async () => {
   AI.renderStatus();
 });
 
-/* تنظیمات */
-$("aiProvider").addEventListener("change", e => {
-  $("aiBaseUrlWrap").hidden = e.target.value !== "custom";
-});
-let aiQuality = "low";
+/* تنظیمات امن هوش مصنوعی؛ کلید و مدل فقط روی سرور پیکربندی می‌شوند. */
+let aiQuality = AI.cfg?.quality || "low";
 $("qLow").addEventListener("click", () => { aiQuality = "low"; $("qLow").classList.add("on"); $("qHigh").classList.remove("on"); });
 $("qHigh").addEventListener("click", () => { aiQuality = "high"; $("qHigh").classList.add("on"); $("qLow").classList.remove("on"); });
 $("aiSaveCfg").addEventListener("click", () => {
-  const cfg = {
-    provider: $("aiProvider").value,
-    key: $("aiKey").value.trim(),
-    baseUrl: $("aiBaseUrl").value.trim(),
-    model: $("aiModel").value.trim(),
-    quality: aiQuality,
-  };
-  if (!cfg.key) return alert("کلید API را وارد کنید.");
-  // تشخیص خودکار سرویس از روی شکل کلید — جلوگیری از خطای «کلید اشتباه»
-  const isGoogleKey = cfg.key.startsWith("AIza") || cfg.key.startsWith("AQ.");
-  if (isGoogleKey && cfg.provider !== "gemini") {
-    if (confirm("این کلید متعلق به Google Gemini است (با AIza شروع می‌شود) اما سرویس انتخابی «ChatGPT/OpenAI» است.\n\nسرویس به «Gemini گوگل» تغییر کند و ذخیره شود؟")) {
-      cfg.provider = "gemini";
-      $("aiProvider").value = "gemini";
-      $("aiBaseUrlWrap").hidden = true;
-    } else {
-      return;
-    }
-  }
-  if (cfg.key.startsWith("sk-") && cfg.provider === "gemini") {
-    if (confirm("این کلید به شکل کلید OpenAI است (sk-...) اما سرویس انتخابی «Gemini» است.\n\nسرویس به «ChatGPT (OpenAI)» تغییر کند و ذخیره شود؟")) {
-      cfg.provider = "openai";
-      $("aiProvider").value = "openai";
-    } else {
-      return;
-    }
-  }
-  AI.save(cfg);
-  alert("تنظیمات ذخیره شد. سرویس فعال: " + ({openai:"ChatGPT", gemini:"Gemini گوگل", custom:"سرویس سفارشی"})[cfg.provider]);
+  AI.save({ quality: aiQuality });
+  alert("کیفیت تحلیل روی این دستگاه ذخیره شد. کلید و مدل از تنظیمات سرور خوانده می‌شوند.");
 });
-$("aiClearCfg").addEventListener("click", () => { AI.save({ provider: "openai", key: "", quality: "low" }); alert("کلید حذف شد."); });
+$("aiClearCfg").addEventListener("click", () => {
+  AI.save({ quality: "low" });
+  aiQuality = "low";
+  $("qLow").classList.add("on"); $("qHigh").classList.remove("on");
+  alert("تنظیمات محلی بازنشانی شد.");
+});
 (function loadCfgToForm() {
-  if (!AI.cfg) { $("qLow").classList.add("on"); return; }
-  $("aiProvider").value = AI.cfg.provider || "openai";
-  $("aiBaseUrlWrap").hidden = $("aiProvider").value !== "custom";
-  $("aiKey").value = AI.cfg.key || "";
-  $("aiBaseUrl").value = AI.cfg.baseUrl || "";
-  $("aiModel").value = AI.cfg.model || "";
-  aiQuality = AI.cfg.quality || "low";
+  aiQuality = AI.cfg?.quality || "low";
   $(aiQuality === "high" ? "qHigh" : "qLow").classList.add("on");
   const u = AI.usage();
-  $("aiUsageNote").textContent = u.calls ? `مصرف تاکنون: ${u.calls} تحلیل / ${u.images} عکس` : "";
+  $("aiUsageNote").textContent = u.calls ? `مصرف این دستگاه: ${u.calls} تحلیل / ${u.images} عکس` : "";
+  AI.refreshServerStatus().then(status => {
+    const el = $("aiServerConfigStatus");
+    if (el) el.textContent = status.configured
+      ? `سرویس آماده است: ${status.provider} · مدل: ${status.model || "پیش‌فرض"}`
+      : (status.message || "سرویس هوش مصنوعی روی سرور تنظیم نشده است.");
+  });
 })();
 
 $("dsPick").addEventListener("click", () => $("dsPhoto").click());
