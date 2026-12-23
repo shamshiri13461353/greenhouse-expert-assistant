@@ -14,20 +14,74 @@ DB = os.path.join(BASE_DIR, "server.db")
 app = FastAPI(title="Dastyar Karshenas Backend")
 CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
+app.add_middleware(RequestSizeLimitMiddleware)
 
 MAX_REQUEST_BODY_BYTES = max(1_000_000, min(int(os.getenv("DK_MAX_REQUEST_BODY_BYTES", "20000000")), 100_000_000))
 
-@app.middleware("http")
-async def request_size_guard(request: Request, call_next):
-    raw_length = request.headers.get("content-length")
-    if raw_length:
+class _RequestTooLarge(Exception):
+    pass
+
+
+class RequestSizeLimitMiddleware:
+    """Enforce the request-body cap even when Content-Length is absent/chunked."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        raw_length = next(
+            (value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == b"content-length"),
+            None,
+        )
+        if raw_length is not None:
+            try:
+                content_length = int(raw_length)
+            except ValueError:
+                await self._reject(send, 400, "هدر اندازه درخواست نامعتبر است.")
+                return
+            if content_length < 0 or content_length > MAX_REQUEST_BODY_BYTES:
+                await self._reject(send, 413, "حجم درخواست از سقف مجاز بیشتر است.")
+                return
+
+        received = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > MAX_REQUEST_BODY_BYTES:
+                    raise _RequestTooLarge()
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
         try:
-            content_length = int(raw_length)
-        except ValueError:
-            return JSONResponse(status_code=400, content={"detail": "هدر اندازه درخواست نامعتبر است."})
-        if content_length < 0 or content_length > MAX_REQUEST_BODY_BYTES:
-            return JSONResponse(status_code=413, content={"detail": "حجم درخواست از سقف مجاز بیشتر است."})
-    return await call_next(request)
+            await self.app(scope, limited_receive, tracked_send)
+        except _RequestTooLarge:
+            if not response_started:
+                await self._reject(send, 413, "حجم درخواست از سقف مجاز بیشتر است.")
+
+    @staticmethod
+    async def _reject(send, status, detail):
+        body = json.dumps({"detail": detail}, ensure_ascii=False).encode("utf-8")
+        await send({
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", b"application/json; charset=utf-8"), (b"content-length", str(len(body)).encode("ascii"))],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+
 
 def db():
     c = sqlite3.connect(DB)
