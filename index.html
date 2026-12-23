@@ -66,36 +66,23 @@
         </div>
       </div>
       <details class="ai-settings">
-        <summary>⚙ تنظیمات هوش مصنوعی (کلید API)</summary>
-        <div class="field">
-          <span>سرویس</span>
-          <select id="aiProvider">
-            <option value="openai">ChatGPT (OpenAI)</option>
-            <option value="gemini">Gemini گوگل</option>
-            <option value="custom">سرویس سفارشی سازگار با OpenAI</option>
-          </select>
+        <summary>⚙ تنظیمات هوش مصنوعی (اتصال امن از طریق سرور)</summary>
+        <p class="hint" id="aiServerConfigStatus">وضعیت سرویس پس از ورود به حساب سرور بررسی می‌شود.</p>
+        <div class="field"><span>سرویس و کلید API</span>
+          <p class="hint">ارائه‌دهنده، مدل و کلید فقط در تنظیمات محیطی سرور تعیین می‌شوند؛ کلید در این دستگاه یا مرورگر ذخیره نمی‌شود.</p>
         </div>
-        <label class="field"><span>کلید API</span>
-          <input id="aiKey" type="password" placeholder="sk-... یا کلید Gemini">
-        </label>
-        <label class="field" id="aiBaseUrlWrap" hidden><span>آدرس پایه سرویس (مثلاً https://.../v1)</span>
-          <input id="aiBaseUrl" type="url" placeholder="https://example.com/v1">
-        </label>
-        <label class="field"><span>نام مدل (اختیاری — خالی = پیش‌فرض)</span>
-          <input id="aiModel" type="text" placeholder="خالی = خودکار (بهترین مدل فعلی)">
-        </label>
         <div class="field"><span>کیفیت تحلیل عکس</span>
           <div class="chips">
-            <button class="chip" id="qLow" type="button">اقتصادی (ارزان‌تر)</button>
+            <button class="chip" id="qLow" type="button">اقتصادی (کم‌هزینه‌تر)</button>
             <button class="chip" id="qHigh" type="button">دقیق</button>
           </div>
         </div>
         <p class="hint" id="aiUsageNote"></p>
         <div class="row">
-          <button class="btn ghost grow" id="aiSaveCfg" type="button">ذخیره تنظیمات</button>
-          <button class="btn ghost grow" id="aiClearCfg" type="button">حذف کلید از این دستگاه</button>
+          <button class="btn ghost grow" id="aiSaveCfg" type="button">ذخیره کیفیت تحلیل</button>
+          <button class="btn ghost grow" id="aiClearCfg" type="button">بازنشانی تنظیمات محلی</button>
         </div>
-        <p class="hint">کلید فقط روی همین گوشی ذخیره می‌شود (localStorage) و به هیچ سروری جز خود سرویس فرستاده نمی‌شود. هر تحلیل هزینه‌ی کوچکی روی حساب شما دارد.</p>
+        <p class="hint">کلیدهای ذخیره‌شده در نسخه‌های قدیمی، هنگام بارگذاری تنظیمات از حافظه این مرورگر پاک می‌شوند. هر تحلیل از نشست کاربری شما عبور می‌کند و سرور به سرویس هوش مصنوعی متصل می‌شود.</p>
       </details>
       <button class="btn ghost block" id="dsBtn">📚 کتابخانه‌ی آموزشی (عکس‌های کارشناسی‌شده)</button>
       <details class="ai-settings">
