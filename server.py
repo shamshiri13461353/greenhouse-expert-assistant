@@ -181,11 +181,29 @@ def setup_admin():
             con.commit()
 
 @app.post("/api/register")
-def register(c: Cred):
-    if len(c.username.strip()) < 3 or len(c.password) < 8: raise HTTPException(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.")
+def register(c: Cred, request: Request):
+    username = c.username.strip()
+    if len(username) < 3 or len(c.password) < 8: raise HTTPException(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.")
+    now = time.time()
+    client_ip = request.client.host if request.client else "unknown"
+    identity = hashlib.sha256(("register|" + client_ip).encode()).hexdigest()
     with db() as con:
-        try: con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'expert')", (c.username, hash_pw(c.password), c.name or c.username, time.time()))
-        except sqlite3.IntegrityError: raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است.")
+        attempt = con.execute("SELECT * FROM login_attempts WHERE identity=?", (identity,)).fetchone()
+        if attempt and attempt["locked_until"] > now:
+            raise HTTPException(429, "تعداد ثبت‌نام از این اتصال بیش از حد بوده است؛ یک ساعت دیگر دوباره امتحان کنید.")
+        if attempt and now - attempt["window_start"] > 3600:
+            con.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
+            attempt = None
+        count = (attempt["attempts"] if attempt else 0) + 1
+        locked_until = now + 3600 if count >= 5 else 0
+        con.execute(
+            "INSERT INTO login_attempts(identity,attempts,window_start,locked_until) VALUES(?,?,?,?) ON CONFLICT(identity) DO UPDATE SET attempts=excluded.attempts,window_start=excluded.window_start,locked_until=excluded.locked_until",
+            (identity, count, attempt["window_start"] if attempt else now, locked_until),
+        )
+        try:
+            con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'expert')", (username, hash_pw(c.password), c.name or username, now))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است.")
         con.commit()
     return {"ok": True, "role": "expert", "message": "حساب کارشناس ایجاد شد."}
 
