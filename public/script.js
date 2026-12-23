@@ -23,7 +23,7 @@ function imgFile(disId) {
 /* ===== حالت برنامه ===== */
 const state = {
   crop: null, stage: null, ghName: "",
-  env: {}, symptoms: new Set(), confirmed: [],
+  env: {}, symptoms: new Set(), confirmed: [], aiConfirmed: [],
 };
 
 const fa = n => Number(n).toLocaleString("fa-IR");
@@ -49,7 +49,7 @@ function renderCropCounts() {
 document.querySelectorAll(".crop-card").forEach(card => {
   card.addEventListener("click", () => {
     state.crop = card.dataset.crop;
-    state.symptoms.clear(); state.confirmed = [];
+    state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = [];
     $("cropBadge").hidden = false;
     $("cropBadge").textContent = CROPS[state.crop] + " ✕";
     $("appSub").textContent = "حالت فعال: " + CROPS[state.crop];
@@ -168,7 +168,10 @@ function runDiagnosis() {
       return;
     }
   }
-  state.confirmed = scores.slice(0, 4);
+  const ruleResults = scores.slice(0, 4);
+  const ruleNames = new Set(ruleResults.map(x => String(x.dis.name).trim().toLowerCase()));
+  const selectedAI = state.aiConfirmed.filter(x => !ruleNames.has(String(x.dis.name).trim().toLowerCase()));
+  state.confirmed = [...ruleResults, ...selectedAI].slice(0, 6);
   renderResults(conds);
   showStep("step-result");
 }
@@ -183,12 +186,12 @@ function renderResults(conds) {
     el.insertAdjacentHTML("beforeend", `<div class="card env-note"><strong>شرایط زمینه‌ساز ثبت‌شده:</strong><ul>${envNotes.map(x=>`<li>${x}</li>`).join("")}</ul></div>`);
   }
   state.confirmed.forEach((s, i) => {
-    const d = s.dis, pct = Math.min(95, Math.max(10, s.conf));
+    const d = s.dis, pct = Math.min(100, Math.max(0, s.conf));
     el.insertAdjacentHTML("beforeend", `
       <div class="card result">
         <div class="result-head">
           <h3>${i === 0 ? "🔒 " : ""}${d.name}</h3>
-          <span class="conf">${fa(pct)}٪ تطابق</span>
+          <span class="conf">${fa(pct)}٪ ${s.source === "ai" ? "اطمینان اعلام‌شده AI" : "امتیاز تطابق"}</span>
         </div>
         <div class="bar"><div class="bar-fill" style="width:${pct}%"></div></div>
         <span class="tag ${catClass(d.cat)}">${d.cat}</span>
@@ -204,7 +207,7 @@ function renderResults(conds) {
 $("back3").addEventListener("click", () => showStep("step-result"));
 $("back4").addEventListener("click", () => showStep("step-result"));
 $("makeReport").addEventListener("click", () => { renderReport(); showStep("step-report"); });
-$("newVisit").addEventListener("click", () => { SYNC.queueCurrentVisit(); state.crop = null; PHOTO.files = []; showStep("step-crop"); });
+$("newVisit").addEventListener("click", () => { SYNC.queueCurrentVisit(); state.crop = null; state.stage = null; state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = []; PHOTO.files = []; showStep("step-crop"); });
 
 /* ===== گزارش ===== */
 function renderReport() {
