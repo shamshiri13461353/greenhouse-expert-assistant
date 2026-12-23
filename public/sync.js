@@ -6,7 +6,7 @@
 
 const SYNC = {
   KEY: "sync_queue",
-  srvCfg: () => localStorage.getItem("srv_url") || "https://cnzxlrgdhsythlupgnjq.supabase.co/functions/v1/api",  // Supabase Edge API
+  srvCfg: () => localStorage.getItem("srv_url") || window.location.origin,  // same-origin backend by default; override only for a separate API host
   token: () => localStorage.getItem("srv_token") || "",
   user: () => localStorage.getItem("srv_user") || "",
 
