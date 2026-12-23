@@ -27,6 +27,9 @@ const state = {
 };
 
 const fa = n => Number(n).toLocaleString("fa-IR");
+const htmlSafe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[ch]));
 const $ = id => document.getElementById(id);
 
 function showStep(id) {
@@ -208,7 +211,7 @@ function renderReport() {
       <p>${jalali}</p>
     </div>
     <table class="rep-t"><tbody>
-      <tr><th>گلخانه</th><td>${state.ghName || "— نامشخص —"}</td></tr>
+      <tr><th>گلخانه</th><td>${htmlSafe(state.ghName || "— نامشخص —")}</td></tr>
       <tr><th>محصول</th><td>${CROPS[state.crop]}</td></tr>
       <tr><th>مرحله رشد</th><td>${STAGES[state.stage]}</td></tr>
       <tr><th>دمای روز / شب</th><td>${e.tempDay ? fa(e.tempDay) : "—"} / ${e.tempNight ? fa(e.tempNight) : "—"} °C</td></tr>
@@ -319,7 +322,7 @@ $("aiAnalyzeBtn").addEventListener("click", async () => {
     const result = await AI.call(PHOTO.files);
     AI.render(result);
   } catch (err) {
-    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${err.message}<br>اتصال هوش مصنوعی از سرور انجام می‌شود؛ تنظیمات کلید، مدل و دسترسی شبکه را در محیط سرور بررسی کنید.</div>`;
+    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${htmlSafe(err.message)}<br>اتصال هوش مصنوعی از سرور انجام می‌شود؛ تنظیمات کلید، مدل و دسترسی شبکه را در محیط سرور بررسی کنید.</div>`;
   }
   btn.textContent = "🤖 تحلیل با هوش مصنوعی";
   AI.renderStatus();
@@ -393,7 +396,7 @@ async function loadAdminReviews() {
     if (!cases.length) { list.textContent = "پرونده‌ای در انتظار بررسی نیست."; return; }
     cases.forEach(c => {
       const card = document.createElement("div"); card.className = "ds-item";
-      const img = document.createElement("img"); img.className = "ds-thumb"; img.src = c.image; img.alt = "تصویر پرونده";
+      const img = document.createElement("img"); img.className = "ds-thumb"; img.src = typeof c.image === "string" && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(c.image) ? c.image : ""; img.alt = "تصویر پرونده";
       const info = document.createElement("div"); info.className = "ds-info";
       const title = document.createElement("strong"); title.textContent = c.diagnosis;
       const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username}`;
@@ -461,14 +464,14 @@ async function loadHistory() {
     $("histList").innerHTML = visits.length ? visits.map(v => `
       <div class="ds-item">
         <div class="ds-info">
-          <strong>${v.gh_name || "— بدون نام —"}</strong>
-          <span class="hint">${CROPS[v.crop] || v.crop} · ${STAGES[v.stage] || v.stage} · ${new Date(v.created * 1000).toLocaleDateString("fa-IR")}</span>
-          <span class="hint">${(v.diagnoses || []).slice(0, 2).map(d => d.name).join("، ") || "—"}</span>
+          <strong>${htmlSafe(v.gh_name || "— بدون نام —")}</strong>
+          <span class="hint">${htmlSafe(CROPS[v.crop] || v.crop)} · ${htmlSafe(STAGES[v.stage] || v.stage)} · ${new Date(v.created * 1000).toLocaleDateString("fa-IR")}</span>
+          <span class="hint">${htmlSafe((v.diagnoses || []).slice(0, 2).map(d => d.name).join("، ") || "—")}</span>
         </div>
-        <span class="conf">EC ${v.env?.ec || "—"} · pH ${v.env?.ph || "—"}</span>
+        <span class="conf">EC ${htmlSafe(v.env?.ec || "—")} · pH ${htmlSafe(v.env?.ph || "—")}</span>
       </div>`).join("") : `<div class="card empty">هنوز بازدیدی همگام نشده است.</div>`;
   } catch (e) {
-    $("histList").innerHTML = `<div class="card env-note">${e.message}</div>`;
+    $("histList").innerHTML = `<div class="card env-note">${htmlSafe(e.message)}</div>`;
   }
 }
 $("histBack").addEventListener("click", () => showStep("step-setup"));
