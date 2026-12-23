@@ -205,6 +205,7 @@ def test_public_registration_is_throttled_per_source_ip(app_client):
             json={"username": f"new-expert-{index}", "password": "secure-password", "name": "کارشناس"},
         )
         assert response.status_code == 200
+        assert response.json()["role"] == "expert"
     blocked = app_client.post(
         "/api/register",
         json={"username": "another-expert", "password": "secure-password", "name": "کارشناس"},
