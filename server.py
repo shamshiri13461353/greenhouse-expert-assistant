@@ -146,27 +146,33 @@ def admin(user=Depends(auth)):
 class Cred(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=200)
-    name: str = ""
+    name: str = Field(default="", max_length=120)
 class VisitIn(BaseModel):
-    client_uid: str; gh_name: str = ""; crop: str; stage: str
-    env: dict = {}; symptoms: list = []; diagnoses: list = []; ai_labels: list = []
+    client_uid: str = Field(min_length=1, max_length=120)
+    gh_name: str = Field(default="", max_length=120)
+    crop: str = Field(min_length=1, max_length=80)
+    stage: str = Field(default="", max_length=80)
+    env: dict = Field(default_factory=dict)
+    symptoms: list = Field(default_factory=list)
+    diagnoses: list = Field(default_factory=list)
+    ai_labels: list = Field(default_factory=list)
 class CaseIn(BaseModel):
     client_uid: str = Field(min_length=1, max_length=120)
     crop: str = Field(min_length=1, max_length=80)
-    stage: str = ""
+    stage: str = Field(default="", max_length=80)
     diagnosis: str = Field(min_length=1, max_length=300)
-    note: str = ""
+    note: str = Field(default="", max_length=2000)
     image: str = Field(min_length=20, max_length=6000000)
-    raw_ai: dict = {}
+    raw_ai: dict = Field(default_factory=dict)
 class AIAnalyzeIn(BaseModel):
     prompt: str = Field(min_length=30, max_length=20000)
     images: list[str] = Field(min_length=1, max_length=3)
     detail: str = "low"
 
 class ReviewIn(BaseModel):
-    action: str
-    diagnosis: Optional[str] = None
-    note: str = ""
+    action: str = Field(min_length=1, max_length=10)
+    diagnosis: Optional[str] = Field(default=None, max_length=300)
+    note: str = Field(default="", max_length=2000)
 
 @app.on_event("startup")
 def setup_admin():
