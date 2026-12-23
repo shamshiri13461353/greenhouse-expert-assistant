@@ -319,7 +319,7 @@ $("aiAnalyzeBtn").addEventListener("click", async () => {
     const result = await AI.call(PHOTO.files);
     AI.render(result);
   } catch (err) {
-    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${err.message}<br>اگر از داخل ایران فراخوانی می‌کنید، سرویس باید از طریق IP خارج از ایران در دسترس باشد؛ یا از گزینه‌ی «سرویس سفارشی» با آدرس واسط خود استفاده کنید.</div>`;
+    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${err.message}<br>اتصال هوش مصنوعی از سرور انجام می‌شود؛ تنظیمات کلید، مدل و دسترسی شبکه را در محیط سرور بررسی کنید.</div>`;
   }
   btn.textContent = "🤖 تحلیل با هوش مصنوعی";
   AI.renderStatus();
