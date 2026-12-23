@@ -1,5 +1,6 @@
 """دستیار کارشناس — بک‌اند فاز A با گردش تأیید پرونده‌ها."""
-import sqlite3, json, hashlib, os, time, secrets, asyncio, urllib.request, urllib.error
+import sqlite3, json, hashlib, os, time, secrets, asyncio, base64, urllib.request, urllib.error
+from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -171,7 +172,9 @@ def ai_server_config():
     if provider not in ("openai", "gemini", "custom") or not key:
         return None
     if provider == "custom":
-        if not base.startswith("https://") and not base.startswith("http://127.0.0.1"):
+        parsed = urlsplit(base)
+        local_http = parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
+        if (parsed.scheme != "https" and not local_http) or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
             return None
         if not model:
             return None
@@ -207,8 +210,12 @@ async def ai_analyze(req: AIAnalyzeIn, user=Depends(auth)):
     if req.detail not in ("low", "high"):
         raise HTTPException(400, "کیفیت تصویر نامعتبر است.")
     for image in req.images:
-        if len(image) > 5_500_000 or not image or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" for ch in image):
+        if len(image) > 5_500_000 or not image:
             raise HTTPException(413, "حجم یا قالب تصویر نامعتبر است.")
+        try:
+            base64.b64decode(image, validate=True)
+        except (ValueError, base64.binascii.Error):
+            raise HTTPException(400, "قالب داده تصویر معتبر نیست.")
     provider, model = cfg["provider"], cfg["model"]
     if provider == "gemini":
         model = model or "gemini-2.5-flash"
