@@ -64,7 +64,7 @@ const AI = {
 
   /* ---------- فراخوانی سرویس ---------- */
   async refreshServerStatus() {
-    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\\/+$/, "") : "";
+    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\/+$/, "") : "";
     const token = typeof SYNC !== "undefined" ? SYNC.token() : "";
     if (!base || !token) {
       AI.serverStatus = { configured: false, message: "ابتدا به حساب سرور وارد شوید." };
@@ -91,7 +91,7 @@ const AI = {
     const detail = AI.cfg?.quality === "high" ? "high" : "low";
     const b64List = await Promise.all(images.map(pf => AI.toDataURL(pf.url)));
     const t0 = Date.now();
-    const base = SYNC.srvCfg().replace(/\\/+$/, "");
+    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\/+$/, "") : "";
     const r = await fetch(`${base}/api/ai/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
