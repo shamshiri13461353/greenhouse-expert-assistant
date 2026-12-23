@@ -131,3 +131,15 @@ def test_logout_revokes_persistent_session(app_client):
     assert response.status_code == 200
     after_logout = app_client.get("/api/visits", headers=auth("expert-token"))
     assert after_logout.status_code == 401
+
+
+def test_cors_does_not_allow_arbitrary_origins_by_default(app_client):
+    response = app_client.options(
+        "/api/login",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert "access-control-allow-origin" not in response.headers
