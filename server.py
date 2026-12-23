@@ -1,5 +1,5 @@
 """دستیار کارشناس — بک‌اند فاز A با گردش تأیید پرونده‌ها."""
-import sqlite3, json, hashlib, os, time, secrets
+import sqlite3, json, hashlib, os, time, secrets, asyncio, urllib.request, urllib.error
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -83,6 +83,11 @@ class CaseIn(BaseModel):
     note: str = ""
     image: str = Field(min_length=20, max_length=6000000)
     raw_ai: dict = {}
+class AIAnalyzeIn(BaseModel):
+    prompt: str = Field(min_length=30, max_length=20000)
+    images: list[str] = Field(min_length=1, max_length=3)
+    detail: str = "low"
+
 class ReviewIn(BaseModel):
     action: str
     diagnosis: Optional[str] = None
@@ -137,6 +142,79 @@ def logout(authorization: str = Header(default=""), user=Depends(auth)):
         con.commit()
     return {"ok": True}
 
+
+
+def ai_server_config():
+    provider = os.getenv("DK_AI_PROVIDER", "").strip().lower()
+    key = os.getenv("DK_AI_API_KEY", "").strip()
+    model = os.getenv("DK_AI_MODEL", "").strip()
+    base = os.getenv("DK_AI_BASE_URL", "").strip().rstrip("/")
+    if provider not in ("openai", "gemini", "custom") or not key:
+        return None
+    if provider == "custom":
+        if not base.startswith("https://") and not base.startswith("http://127.0.0.1"):
+            return None
+        if not model:
+            return None
+    return {"provider": provider, "model": model, "base_url": base, "key": key}
+
+def _ai_http_post(url, headers, payload):
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # کلید و بدنه کامل پاسخ سرویس در لاگ یا پاسخ کاربر افشا نمی‌شود.
+        detail = exc.read(500).decode("utf-8", "replace")
+        raise HTTPException(502, f"سرویس هوش مصنوعی پاسخ خطا داد ({exc.code}): {detail[:300]}")
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(502, "ارتباط با سرویس هوش مصنوعی برقرار نشد؛ تنظیمات شبکه سرور را بررسی کنید.")
+
+async def _ai_generate(url, headers, payload):
+    return await asyncio.to_thread(_ai_http_post, url, headers, payload)
+
+@app.get("/api/ai/status")
+def ai_status(user=Depends(auth)):
+    cfg = ai_server_config()
+    return {"configured": bool(cfg), "provider": cfg["provider"] if cfg else None,
+            "model": cfg["model"] if cfg else None}
+
+@app.post("/api/ai/analyze")
+async def ai_analyze(req: AIAnalyzeIn, user=Depends(auth)):
+    cfg = ai_server_config()
+    if not cfg:
+        raise HTTPException(503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.")
+    if req.detail not in ("low", "high"):
+        raise HTTPException(400, "کیفیت تصویر نامعتبر است.")
+    for image in req.images:
+        if len(image) > 5_500_000 or not image or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" for ch in image):
+            raise HTTPException(413, "حجم یا قالب تصویر نامعتبر است.")
+    provider, model = cfg["provider"], cfg["model"]
+    if provider == "gemini":
+        model = model or "gemini-2.5-flash"
+        parts = [{"text": req.prompt}]
+        parts.extend({"inline_data": {"mime_type": "image/jpeg", "data": item}} for item in req.images)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        headers = {"Content-Type": "application/json", "x-goog-api-key": cfg["key"]}
+        payload = {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}}
+    else:
+        model = model or "gpt-4o-mini"
+        base = "https://api.openai.com/v1" if provider == "openai" else cfg["base_url"]
+        content = [{"type": "text", "text": req.prompt}]
+        content.extend({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + item, "detail": req.detail}} for item in req.images)
+        url = base + "/chat/completions"
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + cfg["key"]}
+        payload = {"model": model, "messages": [{"role": "user", "content": content}], "temperature": 0.2, "response_format": {"type": "json_object"}}
+    result = await _ai_generate(url, headers, payload)
+    try:
+        if provider == "gemini":
+            output = result["candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            output = result["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(502, "پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.")
+    return {"text": output, "provider": provider, "model": model}
 
 @app.post("/api/visits/sync")
 def sync_visits(visits: list[VisitIn], user=Depends(auth)):
