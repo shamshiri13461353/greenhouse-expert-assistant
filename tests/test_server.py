@@ -387,3 +387,29 @@ def test_global_request_body_limit_also_covers_chunked_requests(monkeypatch):
     asyncio.run(server.RequestSizeLimitMiddleware(app)(scope, receive, send))
     assert sent[0]["status"] == 413
     assert b"413" not in sent[1].get("body", b"")  # JSON error body is emitted by middleware
+
+
+def test_ai_provider_response_body_is_size_limited(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, size=-1):
+            assert size == 17
+            return b"x" * size
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            assert timeout == 90
+            return FakeResponse()
+
+    monkeypatch.setattr(server, "MAX_AI_PROVIDER_RESPONSE_BYTES", 16)
+    monkeypatch.setattr(server.urllib.request, "build_opener", lambda *_: FakeOpener())
+
+    with pytest.raises(server.HTTPException) as exc:
+        server._ai_http_post("https://provider.example/v1/chat/completions", {}, {})
+    assert exc.value.status_code == 502
+
