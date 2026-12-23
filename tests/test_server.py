@@ -1,5 +1,7 @@
+import hashlib
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -14,7 +16,6 @@ import server
 def app_client(tmp_path, monkeypatch):
     db_path = tmp_path / "test.db"
     monkeypatch.setattr(server, "DB", str(db_path))
-    server.TOKENS.clear()
     with server.db() as con:
         con.execute(
             "INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?,?)",
@@ -24,12 +25,12 @@ def app_client(tmp_path, monkeypatch):
             "INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?,?)",
             ("expert-test", server.hash_pw("expert-password"), "کارشناس آزمون", 1, "expert"),
         )
+        now = time.time()
+        con.execute("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)", (hashlib.sha256(b"admin-token").hexdigest(), 1, now, now + 3600))
+        con.execute("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)", (hashlib.sha256(b"expert-token").hexdigest(), 2, now, now + 3600))
         con.commit()
-    server.TOKENS["admin-token"] = 1
-    server.TOKENS["expert-token"] = 2
     with TestClient(server.app) as client:
         yield client
-    server.TOKENS.clear()
 
 
 def auth(token):
@@ -123,3 +124,10 @@ def test_existing_dataset_schema_is_migrated_additively(tmp_path, monkeypatch):
     with server.db() as con:
         columns = {row[1] for row in con.execute("PRAGMA table_info(dataset)")}
     assert "raw_ai" in columns
+
+
+def test_logout_revokes_persistent_session(app_client):
+    response = app_client.post("/api/logout", headers=auth("expert-token"))
+    assert response.status_code == 200
+    after_logout = app_client.get("/api/visits", headers=auth("expert-token"))
+    assert after_logout.status_code == 401
