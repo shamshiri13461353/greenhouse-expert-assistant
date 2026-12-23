@@ -195,3 +195,25 @@ def test_login_is_throttled_after_repeated_failures(app_client):
         assert response.status_code == 401
     blocked = app_client.post("/api/login", json={"username": "missing-user", "password": "wrong-password"})
     assert blocked.status_code == 429
+
+
+def test_gemini_proxy_uses_google_key_header(app_client, monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("DK_AI_API_KEY", "google-server-secret")
+    monkeypatch.delenv("DK_AI_MODEL", raising=False)
+    captured = {}
+
+    async def fake_generate(url, headers, payload):
+        captured.update(url=url, headers=headers, payload=payload)
+        return {"candidates": [{"content": {"parts": [{"text": '{"diagnoses": []}'}]}}]}
+
+    monkeypatch.setattr(server, "_ai_generate", fake_generate)
+    response = app_client.post(
+        "/api/ai/analyze",
+        json={"prompt": "لطفاً تصویر گیاه را با توجه به زمینه گلخانه تحلیل کن.", "images": ["B" * 64]},
+        headers=auth("expert-token"),
+    )
+    assert response.status_code == 200
+    assert response.json()["model"] == "gemini-2.5-flash"
+    assert captured["headers"]["x-goog-api-key"] == "google-server-secret"
+    assert "key=" not in captured["url"]
