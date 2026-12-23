@@ -12,11 +12,16 @@ const AI = {
 
   load() {
     try { AI.cfg = JSON.parse(localStorage.getItem("ai_cfg") || "null"); } catch (e) { AI.cfg = null; }
+    // مهاجرت تنظیمات قدیمی: هیچ کلید API در مرورگر باقی نمی‌ماند.
+    if (AI.cfg && AI.cfg.key) {
+      AI.cfg = { quality: AI.cfg.quality === "high" ? "high" : "low" };
+      localStorage.setItem("ai_cfg", JSON.stringify(AI.cfg));
+    }
     if (AI.cfg) AI.renderStatus();
   },
   save(cfg) {
-    AI.cfg = cfg;
-    localStorage.setItem("ai_cfg", JSON.stringify(cfg));
+    AI.cfg = { quality: cfg.quality === "high" ? "high" : "low" };
+    localStorage.setItem("ai_cfg", JSON.stringify(AI.cfg));
     AI.renderStatus();
   },
   usage() { return JSON.parse(localStorage.getItem("ai_usage") || '{"calls":0,"images":0}'); },
@@ -127,70 +132,6 @@ const AI = {
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
-  },
-
-  async callOpenAI(prompt, b64s, detail) {
-    const base = AI.cfg.provider === "custom" ? (AI.cfg.baseUrl || "").replace(/\/+$/, "") : "https://api.openai.com/v1";
-    const model = AI.cfg.model || (AI.cfg.provider === "custom" ? "" : "gpt-4o-mini");
-    const content = [{ type: "text", text: prompt }];
-    b64s.forEach(b => content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${b}`, detail } }));
-    const r = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${AI.cfg.key}` },
-      body: JSON.stringify({ model, messages: [{ role: "user", content }], temperature: 0.2, response_format: { type: "json_object" } }),
-    });
-    if (!r.ok) throw new Error(`خطای سرویس (${r.status}): ${await r.text().then(t => t.slice(0, 200))}`);
-    const j = await r.json();
-    return j.choices[0].message.content;
-  },
-
-  async callGemini(prompt, b64s, detail) {
-    // کلیدهای جدید گوگل (AQ. — auth keys) فقط با هدر x-goog-api-key کار می‌کنند؛
-    // کلیدهای قدیمی AIza با هر دو روش. نام مدل نامشخص → چند مدل به‌ترتیب امتحان می‌شود.
-    const isAuth = AI.cfg.key.startsWith("AQ.");
-    const candidates = (AI.cfg.model ? [AI.cfg.model] : [])
-      .concat(isAuth
-        ? ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
-        : ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
-    const parts = [{ text: prompt }];
-    b64s.forEach(b => parts.push({ inline_data: { mime_type: "image/jpeg", data: b } }));
-    let lastErr = null;
-    for (const model of [...new Set(candidates)]) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      const headers = { "Content-Type": "application/json" };
-      if (isAuth) headers["x-goog-api-key"] = AI.cfg.key;
-      else url += `?key=${encodeURIComponent(AI.cfg.key)}`;
-      let r = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } }),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        return j.candidates[0].content.parts[0].text;
-      }
-      const body = await r.text().then(t => t.slice(0, 150));
-      lastErr = new Error(`خطای سرویس (${r.status}) با مدل ${model}: ${body}`);
-      if (r.status === 503) {
-        // 503 = سرور گوگل موقتاً شلوغ/در دسترس نیست؛ دو بار با فاصله تلاش کن، بعد مدل بعدی
-        for (let retry = 0; retry < 2 && r.status === 503; retry++) {
-          await new Promise(res => setTimeout(res, 2500 * (retry + 1)));
-          const r2 = await fetch(url, {
-            method: "POST", headers,
-            body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } }),
-          });
-          if (r2.ok) { const j2 = await r2.json(); return j2.candidates[0].content.parts[0].text; }
-          r = r2;
-        }
-        continue;  // مدل بعدی
-      }
-      if (r.status === 429) continue;  // سهمیه این مدل پر شده → مدل بعدی (سهمیه‌ی مدل‌های lite جدا است)
-      if (r.status !== 404 && r.status !== 401) throw lastErr;  // بقیه خطاها واقعی‌اند
-    }
-    if (lastErr && lastErr.message.includes("429")) {
-      throw new Error("سهمیه‌ی رایگان امروز تمام شده است. فردا دوباره امتحان کنید (سهمیه‌ی رایگان روزانه‌ی گوگل به‌طور خودکار بازنشانی می‌شود)، یا در Google AI Studio طرح پرداختی را فعال کنید.");
-    }
-    throw lastErr || new Error("هیچ مدل پاسخ نداد.");
   },
 
   parseJSON(text) {
