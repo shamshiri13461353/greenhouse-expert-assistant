@@ -119,7 +119,7 @@ const SYNC = {
     const base = SYNC.srvCfg();
     if (!base || !SYNC.token()) {
       el.textContent = q.visits.length
-        ? "برای همگام‌سازی " + fa(q.visits.length + q.cases.length) + " مورد در صف، حساب سرور را تنظیم کنید."
+        ? "برای همگام‌سازی " + fa(q.visits.length) + " مورد در صف، حساب سرور را تنظیم کنید."
         : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این گوشی ذخیره می‌شوند).";
       el.className = "hint off";
     } else {
