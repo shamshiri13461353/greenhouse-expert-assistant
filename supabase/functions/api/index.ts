@@ -3,14 +3,19 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const cors = {
-  "Access-Control-Allow-Origin": "https://audit-approval-flow-hardenin.greenhouse-expert-assistant-preview.pages.dev",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Content-Type": "application/json; charset=utf-8",
+const corsFor = (req: Request) => {
+  const origin = req.headers.get("origin") || "";
+  const allowed = (Deno.env.get("DK_CORS_ORIGINS") || "")
+    .split(",").map(x => x.trim()).filter(Boolean);
+  return {
+    ...(origin && allowed.includes(origin) ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin" } : {}),
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Content-Type": "application/json; charset=utf-8",
+  };
 };
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
-const err = (status: number, detail: string) => json({ detail }, status);
+const json = (req: Request, data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: corsFor(req) });
+const err = (req: Request, status: number, detail: string) => json(req, { detail }, status);
 const now = () => Date.now() / 1000;
 const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
 const unhex = (s: string) => new Uint8Array((s.match(/.{2}/g) || []).map(x => parseInt(x, 16)));
@@ -37,7 +42,29 @@ function bodyLimit(req: Request) {
   return !Number.isFinite(n) || n < 0 || n > 20_000_000;
 }
 async function readJson(req: Request) {
-  try { return await req.json(); } catch { throw new Error("درخواست JSON معتبر نیست."); }
+  const reader = req.body?.getReader();
+  if (!reader) throw new Error("درخواست JSON معتبر نیست.");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 20_000_000) {
+        await reader.cancel();
+        throw Object.assign(new Error("حجم درخواست از سقف مجاز بیشتر است."), { status: 413 });
+      }
+      chunks.push(value);
+    }
+    const body = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch (e) {
+    if ((e as {status?: number}).status === 413) throw e;
+    throw new Error("درخواست JSON معتبر نیست.");
+  }
 }
 async function auth(req: Request, admin = false) {
   const raw = req.headers.get("authorization") || "";
@@ -58,10 +85,10 @@ function pathOf(req: Request) {
   return p.startsWith(marker) ? (p.slice(marker.length) || "/") : p;
 }
 async function handle(req: Request) {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (bodyLimit(req)) return err(413, "حجم درخواست از سقف مجاز بیشتر است.");
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsFor(req) });
+  if (bodyLimit(req)) return err(req,413, "حجم درخواست از سقف مجاز بیشتر است.");
   const path = pathOf(req), method = req.method;
-  if (method === "GET" && path === "/api/healthz") return json({ status: "ok", database: "supabase" });
+  if (method === "GET" && path === "/api/healthz") return json(req, { status: "ok", database: "supabase" });
   if (method === "POST" && path === "/api/register") {
     const b = await readJson(req);
     const username = String(b.username || "").trim(), password = String(b.password || "");
@@ -131,12 +158,19 @@ async function handle(req: Request) {
       payload = { contents: [{ parts: [{ text: prompt }, ...images.map((data: string) => ({ inline_data: { mime_type: "image/jpeg", data } }))] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } };
     } else {
       model = modelEnv || "gpt-4o-mini";
-      const base = provider === "openai" ? "https://api.openai.com/v1" : (Deno.env.get("DK_AI_BASE_URL") || "").replace(/\/$/, "");
-      if (!base.startsWith("https://")) return err(503, "آدرس سرویس سفارشی معتبر نیست.");
+      const base = provider === "openai" ? "https://api.openai.com/v1" : (Deno.env.get("DK_AI_BASE_URL") || "").replace(/\\/$/, "");
+      if (provider === "custom") {
+        let parsed: URL;
+        try { parsed = new URL(base); } catch { return err(req, 503, "آدرس سرویس سفارشی معتبر نیست."); }
+        const allowedHosts = (Deno.env.get("DK_AI_ALLOWED_HOSTS") || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+        if (parsed.protocol !== "https:" || !allowedHosts.includes(parsed.hostname.toLowerCase()) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+          return err(req, 503, "میزبان سرویس سفارشی در فهرست مجاز نیست.");
+        }
+      }
       endpoint = base + "/chat/completions"; headers = { "Content-Type": "application/json", Authorization: "Bearer " + key };
       payload = { model, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.map((data: string) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + data, detail } }))] }], temperature: 0.2, response_format: { type: "json_object" } };
     }
-    const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(90000) });
+    const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), redirect: "error", signal: AbortSignal.timeout(90000) });
     if (!response.ok) return err(502, `سرویس هوش مصنوعی پاسخ خطا داد (${response.status}).`);
     const result = await response.json();
     const output = provider === "gemini" ? result?.candidates?.[0]?.content?.parts?.[0]?.text : result?.choices?.[0]?.message?.content;
