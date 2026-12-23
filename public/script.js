@@ -363,7 +363,6 @@ function renderSession() {
   $("srvLoginBox").hidden = logged;
   $("srvSessionBox").hidden = !logged;
   if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (SYNC.role() === "admin" ? " — مدیر سامانه" : " — کارشناس");
-  $("adminReviewBtn").hidden = !logged || SYNC.role() !== "admin";
 }
 $("srvUrl").value = SYNC.srvCfg();
 (function () { renderSession(); SYNC.renderStatus(); })();
@@ -385,82 +384,13 @@ $("srvRegister").addEventListener("click", async () => {
 });
 $("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); AI.serverStatus = null; AI.refreshServerStatus(); });
 $("srvHistory").addEventListener("click", () => loadHistory());
-$("adminReviewBtn").addEventListener("click", () => loadAdminReviews());
-async function loadAdminReviews() {
-  const panel = $("adminReviewPanel"), list = $("adminReviewList"), status = $("adminReviewStatus");
-  panel.hidden = false; list.textContent = "در حال دریافت پرونده‌ها...";
-  try {
-    const cases = await SYNC.pendingCases();
-    status.textContent = `${fa(cases.length)} پرونده در انتظار بررسی است.`;
-    list.innerHTML = "";
-    if (!cases.length) { list.textContent = "پرونده‌ای در انتظار بررسی نیست."; return; }
-    cases.forEach(c => {
-      const card = document.createElement("div"); card.className = "ds-item";
-      const img = document.createElement("img"); img.className = "ds-thumb"; img.src = typeof c.image === "string" && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(c.image) ? c.image : ""; img.alt = "تصویر پرونده";
-      const info = document.createElement("div"); info.className = "ds-info";
-      const title = document.createElement("strong"); title.textContent = c.diagnosis;
-      const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username}`;
-      const note = document.createElement("span"); note.className = "hint"; note.textContent = c.note || "بدون یادداشت";
-      info.append(title, meta, note);
-
-      // جزئیات تحلیل خام برای تصمیم آگاهانه مدیر؛ همه متن‌ها با textContent درج می‌شوند.
-      let rawAI = {};
-      try { rawAI = typeof c.raw_ai === "string" ? JSON.parse(c.raw_ai || "{}") : (c.raw_ai || {}); } catch (_) {}
-      if (rawAI && Object.keys(rawAI).length) {
-        const details = document.createElement("details");
-        details.className = "ai-review-details";
-        const summary = document.createElement("summary");
-        summary.textContent = "مشاهده تحلیل هوش مصنوعی و زمینه تأیید کارشناس";
-        const body = document.createElement("div");
-        body.className = "hint";
-        const provider = document.createElement("p");
-        provider.textContent = "سرویس: " + (rawAI.provider || "نامشخص") + " · مدل: " + (rawAI.model || "پیش‌فرض");
-        body.appendChild(provider);
-        const analysis = rawAI.analysis || {};
-        if (analysis.image_notes) {
-          const imageNotes = document.createElement("p");
-          imageNotes.textContent = "مشاهده تصویری هوش مصنوعی: " + analysis.image_notes;
-          body.appendChild(imageNotes);
-        }
-        (analysis.diagnoses || []).forEach((d, index) => {
-          const item = document.createElement("p");
-          item.textContent = (index + 1) + ") " + (d.name || "بدون نام") + " · اطمینان: " + (d.confidence ?? "—") + "٪" + (d.evidence ? " · شواهد: " + d.evidence : "") + (d.lab_warning ? " · هشدار آزمایشگاه: " + d.lab_warning : "");
-          body.appendChild(item);
-        });
-        if (rawAI.expert_confirmed_diagnosis?.name) {
-          const confirmed = document.createElement("p");
-          confirmed.textContent = "تشخیص انتخاب‌شده توسط کارشناس: " + rawAI.expert_confirmed_diagnosis.name;
-          body.appendChild(confirmed);
-        }
-        details.append(summary, body);
-        info.appendChild(details);
-      }
-      const actions = document.createElement("div"); actions.className = "row";
-      const approve = document.createElement("button"); approve.className = "btn primary small"; approve.textContent = "تأیید";
-      const reject = document.createElement("button"); reject.className = "btn ghost small"; reject.textContent = "رد";
-      approve.addEventListener("click", async () => {
-        const finalDiagnosis = prompt("تشخیص نهایی (در صورت نیاز اصلاح کنید):", c.diagnosis);
-        if (finalDiagnosis === null) return;
-        const finalNote = prompt("یادداشت بررسی (اختیاری):", "") || "";
-        try { await SYNC.reviewCase(c.id, "approve", finalDiagnosis.trim(), finalNote); alert("پرونده تأیید و به دیتاست مرکزی اضافه شد."); loadAdminReviews(); }
-        catch (err) { alert(err.message); }
-      });
-      reject.addEventListener("click", async () => {
-        const reason = prompt("دلیل رد پرونده:", ""); if (reason === null) return;
-        try { await SYNC.reviewCase(c.id, "reject", "", reason); alert("پرونده رد شد."); loadAdminReviews(); }
-        catch (err) { alert(err.message); }
-      });
-      actions.append(approve, reject); card.append(img, info, actions); list.appendChild(card);
-    });
-  } catch (err) { status.textContent = err.message; list.textContent = ""; }
-}
 
 async function loadHistory() {
   $("histList").innerHTML = `<p class="hint">در حال دریافت...</p>`;
   showStep("step-history");
   try {
-    const [visits, stats] = await Promise.all([SYNC.fetchVisits(50), SYNC.fetchStats()]);
-    $("histStats").textContent = `${fa(stats.total)} عکس برچسب‌دار در دیتاست مرکزی (${Object.entries(stats.by_crop || {}).map(([c, n]) => CROPS[c] + ": " + fa(n)).join(" · ") || "—"})`;
+    const visits = await SYNC.fetchVisits(50);
+    $("histStats").textContent = `${fa(visits.length)} بازدید اخیر ثبت‌شده در حساب شما`;
     $("histList").innerHTML = visits.length ? visits.map(v => `
       <div class="ds-item">
         <div class="ds-info">
@@ -481,9 +411,9 @@ $("syncBtn").addEventListener("click", async () => {
   btn.disabled = true; btn.textContent = "⏳ در حال ارسال...";
   try {
     const r = await SYNC.push();
-    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید و ${r.pushedD} عکس به سرور رفت.`);
+    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید به سرور منتقل شد.`);
   } catch (e) { alert("همگام‌سازی ناموفق: " + e.message); }
-  btn.textContent = "⬆ ارسال صف به سرور";
+  btn.textContent = "⬆ همگام‌سازی سوابق بازدید";
   SYNC.renderStatus();
 });
 
