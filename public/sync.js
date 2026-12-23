@@ -1,6 +1,6 @@
 /* ============================================================
    همگام‌سازی با سرور (فاز A)
-   صف محلی + ارسال بازدیدها و دیتاست + دریافت تاریخچه
+   صف محلی + همگام‌سازی سوابق بازدید + دریافت تاریخچه
    آفلاین دوست: تا اینترنت نباشد، در صف می‌ماند و بعداً می‌رود.
    ============================================================ */
 
@@ -11,18 +11,12 @@ const SYNC = {
   user: () => localStorage.getItem("srv_user") || "",
 
   /* ---------- صف ---------- */
-  queue() { try { return JSON.parse(localStorage.getItem(SYNC.KEY) || '{"visits":[],"cases":[]}'); } catch (e) { return { visits: [], cases: [] }; } },
+  queue() { try { return JSON.parse(localStorage.getItem(SYNC.KEY) || '{"visits":[],"cases":[]}'); } catch (e) { return { visits: [] }; } },
   saveQueue(q) { localStorage.setItem(SYNC.KEY, JSON.stringify(q)); },
   role: () => localStorage.getItem("srv_role") || "expert",
   migrateQueue() {
     const q = SYNC.queue();
     if (!Array.isArray(q.visits)) q.visits = [];
-    if (!Array.isArray(q.cases)) q.cases = [];
-    // صف قدیمی دیتاست را به پرونده‌های نیازمند تأیید تبدیل می‌کنیم؛ هرگز به دیتاست معتبر نمی‌رود.
-    if (Array.isArray(q.dataset) && q.dataset.length) {
-      q.cases.push(...q.dataset.map(x => ({ ...x, raw_ai: {} })));
-      q.dataset = [];
-    }
     SYNC.saveQueue(q);
     return q;
   },
@@ -33,20 +27,13 @@ const SYNC = {
     SYNC.saveQueue(q);
     SYNC.renderStatus();
   },
-  addDataset(rec) {
-    const q = SYNC.queue();
-    if (!Array.isArray(q.cases)) q.cases = [];
-    q.cases.push(rec);
-    SYNC.saveQueue(q);
-    SYNC.renderStatus();
-  },
 
   /* ---------- ارسال ---------- */
   async push() {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
     if (!base || !SYNC.token()) throw new Error("آدرس سرور یا نشست ورود تنظیم نیست.");
     const q = SYNC.migrateQueue();
-    let pushedV = 0, pushedD = 0;
+    let pushedV = 0;
     if (q.visits.length) {
       const r = await fetch(`${base}/api/visits/sync`, {
         method: "POST",
@@ -58,21 +45,9 @@ const SYNC = {
       pushedV = j.added + j.updated;
       q.visits = [];
     }
-    if (q.cases.length) {
-      for (let i = 0; i < q.cases.length; i += 2) {
-        const chunk = q.cases.slice(i, i + 2);
-        const r = await fetch(`${base}/api/cases/submit`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
-          body: JSON.stringify(chunk),
-        });
-        if (!r.ok) throw new Error("ارسال پرونده برای بررسی ناموفق (" + r.status + "): " + ((await r.json().catch(() => ({}))).detail || ""));
-        pushedD += (await r.json()).submitted || chunk.length;
-      }
-      q.cases = [];
-    }
+
     SYNC.saveQueue(q);
-    return { pushedV, pushedD };
+    return { pushedV };
   },
 
   /* ---------- دریافت ---------- */
@@ -83,24 +58,6 @@ const SYNC = {
     });
     if (!r.ok) throw new Error("دریافت بازدیدها ناموفق (" + r.status + ")");
     return await r.json();
-  },
-  async pendingCases() {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "دریافت پرونده‌های در انتظار ناموفق");
-    return r.json();
-  },
-  async reviewCase(id, action, diagnosis, note) {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` }, body: JSON.stringify({ action, diagnosis, note }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "ثبت نتیجه بررسی ناموفق");
-    return r.json();
-  },
-  async fetchApprovedDataset(limit = 100) {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/dataset?limit=${limit}`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
-    if (!r.ok) throw new Error("دریافت بانک مشترک ناموفق (" + r.status + ")");
-    return r.json();
   },
   async fetchStats() {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
@@ -161,7 +118,7 @@ const SYNC = {
     const q = SYNC.migrateQueue();
     const base = SYNC.srvCfg();
     if (!base || !SYNC.token()) {
-      el.textContent = q.visits.length + q.cases.length
+      el.textContent = q.visits.length
         ? "برای همگام‌سازی " + fa(q.visits.length + q.cases.length) + " مورد در صف، حساب سرور را تنظیم کنید."
         : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این گوشی ذخیره می‌شوند).";
       el.className = "hint off";
