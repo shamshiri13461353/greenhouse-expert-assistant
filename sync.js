@@ -136,7 +136,7 @@ const SYNC = {
     return j;
   },
   async logout() {
-    const base = SYNC.srvCfg().replace(/\\/+$/, "");
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
     const token = SYNC.token();
     if (base && token) {
       try {
