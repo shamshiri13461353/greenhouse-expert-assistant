@@ -217,3 +217,22 @@ def test_gemini_proxy_uses_google_key_header(app_client, monkeypatch):
     assert response.json()["model"] == "gemini-2.5-flash"
     assert captured["headers"]["x-goog-api-key"] == "google-server-secret"
     assert "key=" not in captured["url"]
+
+
+def test_ai_proxy_enforces_per_user_hourly_quota(app_client, monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "openai")
+    monkeypatch.setenv("DK_AI_API_KEY", "quota-test-key")
+    monkeypatch.setenv("DK_AI_MAX_CALLS_PER_HOUR", "1")
+
+    async def fake_generate(url, headers, payload):
+        return {"choices": [{"message": {"content": '{"diagnoses": []}'}}]}
+
+    monkeypatch.setattr(server, "_ai_generate", fake_generate)
+    request = {
+        "prompt": "لطفاً تصویر گیاه را با توجه به زمینه گلخانه تحلیل کن.",
+        "images": ["C" * 64],
+    }
+    first = app_client.post("/api/ai/analyze", json=request, headers=auth("expert-token"))
+    second = app_client.post("/api/ai/analyze", json=request, headers=auth("expert-token"))
+    assert first.status_code == 200
+    assert second.status_code == 429
