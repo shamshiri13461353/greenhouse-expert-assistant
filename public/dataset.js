@@ -83,15 +83,32 @@ const DS = {
     [...list].reverse().slice(0, 30).forEach(e => {
       const box = document.createElement("div");
       box.className = "ds-item";
-      box.innerHTML = `
-        <img src="${e.image}" alt="${e.diagnosis}" class="ds-thumb">
-        <div class="ds-info">
-          <strong>${e.diagnosis}</strong>
-          <span class="hint">${CROPS[e.crop] || e.crop} · ${STAGES[e.stage] || e.stage || "—"} · ${new Date(e.ts).toLocaleDateString("fa-IR")}</span>
-          ${e.note ? `<span class="hint">${e.note}</span>` : ""}
-        </div>
-        <span class="hint">${e.status === "pending" ? "در انتظار ارسال/تأیید مدیر" : "ذخیره محلی"}</span>
-        <button class="btn ghost small ds-del" data-id="${e.id}">حذف</button>`;
+      const img = document.createElement("img");
+      img.className = "ds-thumb";
+      img.alt = String(e.diagnosis || "تصویر دیتاست");
+      img.src = typeof e.image === "string" && /^data:image\\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
+      const info = document.createElement("div");
+      info.className = "ds-info";
+      const title = document.createElement("strong");
+      title.textContent = String(e.diagnosis || "بدون برچسب");
+      const meta = document.createElement("span");
+      meta.className = "hint";
+      meta.textContent = `${CROPS[e.crop] || e.crop || "—"} · ${STAGES[e.stage] || e.stage || "—"} · ${new Date(e.ts).toLocaleDateString("fa-IR")}`;
+      info.append(title, meta);
+      if (e.note) {
+        const note = document.createElement("span");
+        note.className = "hint";
+        note.textContent = String(e.note);
+        info.appendChild(note);
+      }
+      const status = document.createElement("span");
+      status.className = "hint";
+      status.textContent = e.status === "pending" ? "در انتظار ارسال/تأیید مدیر" : "ذخیره محلی";
+      const del = document.createElement("button");
+      del.className = "btn ghost small ds-del";
+      del.dataset.id = String(e.id || "");
+      del.textContent = "حذف";
+      box.append(img, info, status, del);
       el.appendChild(box);
     });
     const more = list.length - 30;
@@ -109,7 +126,9 @@ const DS = {
       if (!entries.length) { el.textContent = "هنوز رکورد تأییدشده‌ای در بانک مشترک وجود ندارد."; return; }
       entries.forEach(e => {
         const box = document.createElement("div"); box.className = "ds-item";
-        const img = document.createElement("img"); img.className = "ds-thumb"; img.src = e.image; img.alt = "نمونه تأییدشده";
+        const img = document.createElement("img"); img.className = "ds-thumb";
+        img.src = typeof e.image === "string" && /^data:image\\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
+        img.alt = "نمونه تأییدشده";
         const info = document.createElement("div"); info.className = "ds-info";
         const title = document.createElement("strong"); title.textContent = e.diagnosis;
         const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[e.crop] || e.crop} · ${STAGES[e.stage] || e.stage || "—"}`;
@@ -123,7 +142,10 @@ const DS = {
     const sel = $("dsDiag");
     sel.innerHTML = "";
     kbForCrop().forEach(d => {
-      sel.insertAdjacentHTML("beforeend", `<option value="${d.name}">${d.name} (${d.cat})</option>`);
+      const option = document.createElement("option");
+      option.value = d.name;
+      option.textContent = `${d.name} (${d.cat})`;
+      sel.appendChild(option);
     });
     sel.insertAdjacentHTML("beforeend", `<option value="__free">— تشخیص دیگر (تایپ می‌کنم)</option>`);
     sel.insertAdjacentHTML("beforeend", `<option value="__healthy">بوته سالم (نمونه منفی)</option>`);
@@ -146,7 +168,13 @@ $("dsPhoto").addEventListener("change", e => {
     img.onload = () => {
       const li = document.createElement("div");
       li.className = "ds-pending";
-      li.innerHTML = `<img src="${img.src}" class="ds-thumb"><span class="hint">${f.name} — آماده ثبت</span>`;
+      const thumb = document.createElement("img");
+      thumb.src = img.src;
+      thumb.className = "ds-thumb";
+      const label = document.createElement("span");
+      label.className = "hint";
+      label.textContent = `${f.name} — آماده ثبت`;
+      li.append(thumb, label);
       $("dsPending").appendChild(li);
     };
     img.src = URL.createObjectURL(f);
