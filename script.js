@@ -369,7 +369,7 @@ $("srvLogin").addEventListener("click", async () => {
   localStorage.setItem("srv_url", $("srvUrl").value.trim());
   try {
     await SYNC.login($("srvUser").value.trim(), $("srvPass").value);
-    renderSession(); alert("ورود موفق.");
+    renderSession(); await AI.refreshServerStatus(); alert("ورود موفق.");
   } catch (e) { alert(e.message); }
 });
 $("srvRegister").addEventListener("click", async () => {
@@ -377,10 +377,10 @@ $("srvRegister").addEventListener("click", async () => {
   try {
     await SYNC.register($("srvUser").value.trim(), $("srvPass").value, $("srvUser").value.trim());
     await SYNC.login($("srvUser").value.trim(), $("srvPass").value);
-    renderSession(); alert("ثبت‌نام و ورود موفق.");
+    renderSession(); await AI.refreshServerStatus(); alert("ثبت‌نام و ورود موفق.");
   } catch (e) { alert(e.message); }
 });
-$("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); });
+$("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); AI.serverStatus = null; AI.refreshServerStatus(); });
 $("srvHistory").addEventListener("click", () => loadHistory());
 $("adminReviewBtn").addEventListener("click", () => loadAdminReviews());
 async function loadAdminReviews() {
