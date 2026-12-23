@@ -146,6 +146,22 @@ def test_cors_does_not_allow_arbitrary_origins_by_default(app_client):
     assert "access-control-allow-origin" not in response.headers
 
 
+def test_public_health_reports_backend_and_ai_readiness_without_secrets(app_client, monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "openai")
+    monkeypatch.setenv("DK_AI_API_KEY", "health-secret-key")
+    monkeypatch.setenv("DK_AI_MODEL", "gpt-health-test")
+    response = app_client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": True,
+        "service": "greenhouse-diagnostic-assistant",
+        "ai_configured": True,
+        "provider": "openai",
+        "model": "gpt-health-test",
+    }
+    assert "health-secret-key" not in response.text
+
+
 def test_ai_proxy_uses_server_key_and_returns_only_provider_metadata(app_client, monkeypatch):
     monkeypatch.setenv("DK_AI_PROVIDER", "openai")
     monkeypatch.setenv("DK_AI_API_KEY", "server-secret-test-key")
