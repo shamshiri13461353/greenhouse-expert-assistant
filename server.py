@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -13,6 +14,20 @@ DB = os.path.join(BASE_DIR, "server.db")
 app = FastAPI(title="Dastyar Karshenas Backend")
 CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
+
+MAX_REQUEST_BODY_BYTES = max(1_000_000, min(int(os.getenv("DK_MAX_REQUEST_BODY_BYTES", "20000000")), 100_000_000))
+
+@app.middleware("http")
+async def request_size_guard(request: Request, call_next):
+    raw_length = request.headers.get("content-length")
+    if raw_length:
+        try:
+            content_length = int(raw_length)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "هدر اندازه درخواست نامعتبر است."})
+        if content_length < 0 or content_length > MAX_REQUEST_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "حجم درخواست از سقف مجاز بیشتر است."})
+    return await call_next(request)
 
 def db():
     c = sqlite3.connect(DB)
