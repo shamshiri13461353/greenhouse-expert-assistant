@@ -190,6 +190,21 @@ def test_ai_proxy_requires_login_and_rejects_oversized_images(app_client, monkey
     assert oversized.status_code == 413
 
 
+def test_admin_bootstrap_requires_complete_environment_credentials(tmp_path, monkeypatch):
+    db_path = tmp_path / "admin-bootstrap.db"
+    monkeypatch.setattr(server, "DB", str(db_path))
+    monkeypatch.setenv("DK_ADMIN_USERNAME", "initial-admin")
+    monkeypatch.setenv("DK_ADMIN_PASSWORD", "strong-admin-password")
+    server.setup_admin()
+    with server.db() as con:
+        row = con.execute("SELECT role FROM users WHERE username=?", ("initial-admin",)).fetchone()
+    assert row["role"] == "admin"
+
+    monkeypatch.delenv("DK_ADMIN_PASSWORD")
+    with pytest.raises(RuntimeError):
+        server.setup_admin()
+
+
 def test_registration_rejects_oversized_display_name(app_client):
     response = app_client.post(
         "/api/register",
