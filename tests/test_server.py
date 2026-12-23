@@ -187,3 +187,11 @@ def test_ai_proxy_requires_login_and_rejects_oversized_images(app_client, monkey
         headers=auth("expert-token"),
     )
     assert oversized.status_code == 413
+
+
+def test_login_is_throttled_after_repeated_failures(app_client):
+    for _ in range(10):
+        response = app_client.post("/api/login", json={"username": "missing-user", "password": "wrong-password"})
+        assert response.status_code == 401
+    blocked = app_client.post("/api/login", json={"username": "missing-user", "password": "wrong-password"})
+    assert blocked.status_code == 429
