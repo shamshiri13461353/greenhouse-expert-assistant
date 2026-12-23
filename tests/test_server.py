@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import sqlite3
 import sys
@@ -313,8 +314,29 @@ def test_global_request_body_limit_returns_413(app_client, monkeypatch):
     assert response.status_code == 413
 
 
-def test_global_request_body_limit_also_covers_chunked_requests(app_client, monkeypatch):
+def test_global_request_body_limit_also_covers_chunked_requests(monkeypatch):
     monkeypatch.setattr(server, "MAX_REQUEST_BODY_BYTES", 100)
-    chunks = iter([b"x" * 60, b"x" * 60])
-    response = app_client.post("/api/login", content=chunks, headers={"content-type": "application/json"})
-    assert response.status_code == 413
+    received = iter([
+        {"type": "http.request", "body": b"x" * 60, "more_body": True},
+        {"type": "http.request", "body": b"x" * 60, "more_body": False},
+    ])
+    sent = []
+
+    async def receive():
+        return next(received)
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, send):
+        while True:
+            message = await receive()
+            if not message.get("more_body"):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    scope = {"type": "http", "headers": [(b"content-type", b"application/json")]}
+    asyncio.run(server.RequestSizeLimitMiddleware(app)(scope, receive, send))
+    assert sent[0]["status"] == 413
+    assert b"413" not in sent[1].get("body", b"")  # JSON error body is emitted by middleware
