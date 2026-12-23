@@ -1,6 +1,6 @@
 /* ============================================================
    کتابخانه‌ی آموزشی — ورود دستی عکس‌های کارشناسی‌شده
-   عکس + برچسب کارشناس (محصول، مرحله، تشخیص) → دیتاست فاز ۲
+   عکس + برچسب کارشناسی (محصول، مرحله، تشخیص) → کتابخانه آموزشی
    ذخیره‌سازی محلی (localStorage با تصویر فشرده) + خروجی/ورودی JSON
    ============================================================ */
 
@@ -27,13 +27,10 @@ const DS = {
       ts: new Date().toISOString(),
       crop, stage, diagnosis, note: note || "",
       source: "ارسال‌شده توسط کارشناس — در انتظار تأیید مدیر",
-      status: "pending",
+      status: "local",
       image: dataUrl,
     });
     DS.saveAll(list);
-    const last = list[list.length - 1];
-    if (typeof SYNC !== "undefined")
-      SYNC.addDataset({ client_uid: last.id, crop: last.crop || "unknown", stage: last.stage || "", diagnosis: last.diagnosis, note: last.note || "", image: last.image, raw_ai: { labels: JSON.parse(localStorage.getItem("ai_labels") || "[]").slice(-5) } });
     DS.render();
   },
 
@@ -103,7 +100,7 @@ const DS = {
       }
       const status = document.createElement("span");
       status.className = "hint";
-      status.textContent = e.status === "pending" ? "در انتظار ارسال/تأیید مدیر" : "ذخیره محلی";
+      status.textContent = "ذخیره‌شده روی این دستگاه";
       const del = document.createElement("button");
       del.className = "btn ghost small ds-del";
       del.dataset.id = String(e.id || "");
@@ -115,28 +112,6 @@ const DS = {
     if (more > 0) el.insertAdjacentHTML("beforeend", `<p class="hint">و ${fa(more)} رکورد دیگر...</p>`);
   },
 
-  async renderCentral() {
-    const el = $("dsCentralList");
-    if (!el) return;
-    el.textContent = "در حال دریافت بانک مشترک...";
-    if (!SYNC.token() || !SYNC.srvCfg()) { el.textContent = "برای مشاهده بانک مشترک، ابتدا وارد حساب سرور شوید."; return; }
-    try {
-      const entries = await SYNC.fetchApprovedDataset(100);
-      el.innerHTML = "";
-      if (!entries.length) { el.textContent = "هنوز رکورد تأییدشده‌ای در بانک مشترک وجود ندارد."; return; }
-      entries.forEach(e => {
-        const box = document.createElement("div"); box.className = "ds-item";
-        const img = document.createElement("img"); img.className = "ds-thumb";
-        img.src = typeof e.image === "string" && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
-        img.alt = "نمونه تأییدشده";
-        const info = document.createElement("div"); info.className = "ds-info";
-        const title = document.createElement("strong"); title.textContent = e.diagnosis;
-        const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[e.crop] || e.crop} · ${STAGES[e.stage] || e.stage || "—"}`;
-        const note = document.createElement("span"); note.className = "hint"; note.textContent = e.note || "";
-        info.append(title, meta, note); box.append(img, info); el.appendChild(box);
-      });
-    } catch (err) { el.textContent = err.message; }
-  },
 
   fillDiagOptions() {
     const sel = $("dsDiag");
@@ -157,7 +132,6 @@ document.addEventListener("DOMContentLoaded", () => {});
 $("dsBtn").addEventListener("click", () => {
   DS.fillDiagOptions();
   DS.render();
-  DS.renderCentral();
   showStep("step-ds");
 });
 $("dsBack").addEventListener("click", () => showStep("step-setup"));
@@ -207,7 +181,7 @@ $("dsSave").addEventListener("click", () => {
       if (++done === imgs.length) {
         $("dsPending").innerHTML = "";
         $("dsNote").value = "";
-        alert(fa(done) + " عکس با برچسب «" + diagnosis + "» در صف ارسال برای تأیید مدیر قرار گرفت.");
+        alert(fa(done) + " عکس با برچسب «" + diagnosis + "» در کتابخانه آموزشی این دستگاه ذخیره شد.");
       }
     };
     im.src = th.src;
