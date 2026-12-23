@@ -1,0 +1,122 @@
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+import server
+
+
+@pytest.fixture
+def app_client(tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    monkeypatch.setattr(server, "DB", str(db_path))
+    server.TOKENS.clear()
+    with server.db() as con:
+        con.execute(
+            "INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?,?)",
+            ("admin-test", server.hash_pw("admin-password"), "مدیر آزمون", 1, "admin"),
+        )
+        con.execute(
+            "INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?,?)",
+            ("expert-test", server.hash_pw("expert-password"), "کارشناس آزمون", 1, "expert"),
+        )
+        con.commit()
+    server.TOKENS["admin-token"] = 1
+    server.TOKENS["expert-token"] = 2
+    with TestClient(server.app) as client:
+        yield client
+    server.TOKENS.clear()
+
+
+def auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def submit_case(client, client_uid="case-001"):
+    payload = [{
+        "client_uid": client_uid,
+        "crop": "tomato",
+        "stage": "fruiting",
+        "diagnosis": "کمبود پتاسیم",
+        "note": "نمونه آزمون",
+        "image": "data:image/jpeg;base64," + ("A" * 40),
+        "raw_ai": {
+            "provider": "gemini",
+            "model": "test-model",
+            "analysis": {
+                "image_notes": "حاشیه‌سوزی برگ",
+                "diagnoses": [{"name": "کمبود پتاسیم", "confidence": 82}],
+            },
+            "expert_confirmed_diagnosis": {"name": "کمبود پتاسیم"},
+        },
+    }]
+    response = client.post("/api/cases/submit", json=payload, headers=auth("expert-token"))
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_expert_cannot_access_admin_queue(app_client):
+    submit_case(app_client)
+    response = app_client.get("/api/admin/cases/pending", headers=auth("expert-token"))
+    assert response.status_code == 403
+
+
+def test_admin_approval_preserves_raw_ai_in_dataset(app_client):
+    submit_case(app_client)
+    pending = app_client.get("/api/admin/cases/pending", headers=auth("admin-token"))
+    assert pending.status_code == 200
+    case_id = pending.json()[0]["id"]
+
+    reviewed = app_client.post(
+        f"/api/admin/cases/{case_id}/review",
+        json={"action": "approve", "diagnosis": "کمبود پتاسیم تأییدشده", "note": "بررسی مدیر"},
+        headers=auth("admin-token"),
+    )
+    assert reviewed.status_code == 200
+
+    dataset = app_client.get("/api/dataset", headers=auth("expert-token"))
+    assert dataset.status_code == 200
+    assert len(dataset.json()) == 1
+    assert dataset.json()[0]["diagnosis"] == "کمبود پتاسیم تأییدشده"
+    assert dataset.json()[0]["raw_ai"]["provider"] == "gemini"
+    assert dataset.json()[0]["raw_ai"]["analysis"]["image_notes"] == "حاشیه‌سوزی برگ"
+
+
+def test_rejected_case_never_enters_dataset_and_cannot_be_reviewed_twice(app_client):
+    submit_case(app_client)
+    pending = app_client.get("/api/admin/cases/pending", headers=auth("admin-token"))
+    case_id = pending.json()[0]["id"]
+
+    rejected = app_client.post(
+        f"/api/admin/cases/{case_id}/review",
+        json={"action": "reject", "note": "شواهد کافی نیست"},
+        headers=auth("admin-token"),
+    )
+    assert rejected.status_code == 200
+    second_review = app_client.post(
+        f"/api/admin/cases/{case_id}/review",
+        json={"action": "approve"},
+        headers=auth("admin-token"),
+    )
+    assert second_review.status_code == 409
+    dataset = app_client.get("/api/dataset", headers=auth("expert-token"))
+    assert dataset.status_code == 200
+    assert dataset.json() == []
+
+
+def test_existing_dataset_schema_is_migrated_additively(tmp_path, monkeypatch):
+    db_path = tmp_path / "legacy.db"
+    with sqlite3.connect(db_path) as con:
+        con.execute(
+            """CREATE TABLE dataset(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER, client_uid TEXT, crop TEXT, stage TEXT,
+                diagnosis TEXT, note TEXT, image TEXT, created REAL, synced REAL,
+                UNIQUE(user_id,client_uid)
+            )"""
+        )
+    monkeypatch.setattr(server, "DB", str(db_path))
+    with server.db() as con:
+        columns = {row[1] for row in con.execute("PRAGMA table_info(dataset)")}
+    assert "raw_ai" in columns
