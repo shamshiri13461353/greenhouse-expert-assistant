@@ -182,15 +182,20 @@ class ReviewIn(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 def setup_admin():
+    username, password = os.getenv("DK_ADMIN_USERNAME", "").strip(), os.getenv("DK_ADMIN_PASSWORD", "")
+    if bool(username) != bool(password):
+        raise RuntimeError("برای ساخت مدیر، هر دو متغیر DK_ADMIN_USERNAME و DK_ADMIN_PASSWORD باید تنظیم شوند.")
+    if not username:
+        return
+    if len(username) < 3 or len(username) > 80 or len(password) < 8 or len(password) > 200:
+        raise RuntimeError("مشخصات مدیر اولیه خارج از محدوده مجاز است.")
     with db() as con:
-        username, password = os.getenv("DK_ADMIN_USERNAME", "").strip(), os.getenv("DK_ADMIN_PASSWORD", "")
-        if username and password:
-            row = con.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
-            if row:
-                con.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
-            else:
-                con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'admin')", (username, hash_pw(password), "مدیر سامانه", time.time()))
-            con.commit()
+        row = con.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
+        if row:
+            con.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
+        else:
+            con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'admin')", (username, hash_pw(password), "مدیر سامانه", time.time()))
+        con.commit()
 
 @app.post("/api/register")
 def register(c: Cred, request: Request):
