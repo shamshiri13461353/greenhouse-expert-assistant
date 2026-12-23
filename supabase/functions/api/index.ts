@@ -92,24 +92,24 @@ async function handle(req: Request) {
   if (method === "POST" && path === "/api/register") {
     const b = await readJson(req);
     const username = String(b.username || "").trim(), password = String(b.password || "");
-    if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
+    if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(req, 400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
     const { data: role, error } = await db.rpc("register_app_user", {
       p_username: username,
       p_password_hash: await pwHash(password),
       p_display_name: String(b.name || username),
     });
     if (error) {
-      if (error.code === "23505") return err(409, "این نام کاربری قبلاً ثبت شده است.");
-      return err(500, "ثبت حساب کاربری انجام نشد.");
+      if (error.code === "23505") return err(req, 409, "این نام کاربری قبلاً ثبت شده است.");
+      return err(req, 500, "ثبت حساب کاربری انجام نشد.");
     }
-    return json({ ok: true, role, message: role === "admin" ? "حساب مدیر اولیه ایجاد شد." : "حساب کارشناس ایجاد شد." });
+    return json(req, { ok: true, role, message: role === "admin" ? "حساب مدیر اولیه ایجاد شد." : "حساب کارشناس ایجاد شد." });
   }
   if (method === "POST" && path === "/api/login") {
     const b = await readJson(req), username = String(b.username || "").trim(), password = String(b.password || "");
     const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "unknown";
     const identity = await sha(username.toLocaleLowerCase() + "|" + ip);
     const { data: attempt } = await db.from("login_attempts").select("*").eq("identity_hash", identity).maybeSingle();
-    if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now()) return err(429, "تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.");
+    if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now()) return err(req, 429, "تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.");
     let current = attempt;
     if (current && now() - ts(current.window_start) > 900) {
       await db.from("login_attempts").delete().eq("identity_hash", identity); current = null;
@@ -118,37 +118,37 @@ async function handle(req: Request) {
     if (!user || !(await verifyPw(password, user.password_hash))) {
       const count = (current?.attempts || 0) + 1;
       await db.from("login_attempts").upsert({ identity_hash: identity, attempts: count, window_start: current?.window_start || new Date().toISOString(), locked_until: count >= 10 ? new Date(Date.now() + 900000).toISOString() : new Date(0).toISOString() });
-      return err(401, "نام کاربری یا گذرواژه اشتباه است.");
+      return err(req, 401, "نام کاربری یا گذرواژه اشتباه است.");
     }
     await db.from("login_attempts").delete().eq("identity_hash", identity);
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     const expires = new Date(Date.now() + 30 * 86400000).toISOString();
     await db.from("app_sessions").insert({ token_hash: await sha(token), user_id: user.id, expires_at: expires });
-    return json({ token, name: user.display_name, role: user.role, expires_at: ts(expires) });
+    return json(req, { token, name: user.display_name, role: user.role, expires_at: ts(expires) });
   }
   if (method === "POST" && path === "/api/logout") {
     const user = await auth(req);
     const token = (req.headers.get("authorization") || "").slice(7).trim();
     await db.from("app_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", await sha(token)).eq("user_id", user.id).is("revoked_at", null);
-    return json({ ok: true });
+    return json(req, { ok: true });
   }
   if (path === "/api/ai/status" && method === "GET") {
     await auth(req);
     const provider = Deno.env.get("DK_AI_PROVIDER") || "";
     const key = Deno.env.get("DK_AI_API_KEY") || "";
-    return json({ configured: ["gemini", "openai", "custom"].includes(provider) && !!key, provider: key ? provider : null, model: Deno.env.get("DK_AI_MODEL") || null });
+    return json(req, { configured: ["gemini", "openai", "custom"].includes(provider) && !!key, provider: key ? provider : null, model: Deno.env.get("DK_AI_MODEL") || null });
   }
   if (path === "/api/ai/analyze" && method === "POST") {
     const user = await auth(req);
     const b = await readJson(req), prompt = String(b.prompt || ""), images = b.images || [], detail = b.detail || "low";
-    if (prompt.length < 30 || prompt.length > 20000 || !Array.isArray(images) || images.length < 1 || images.length > 3 || !["low", "high"].includes(detail)) return err(400, "اطلاعات تحلیل نامعتبر است.");
-    if (images.some((x: unknown) => typeof x !== "string" || !x || x.length > 5500000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(x))) return err(413, "حجم یا قالب تصویر نامعتبر است.");
+    if (prompt.length < 30 || prompt.length > 20000 || !Array.isArray(images) || images.length < 1 || images.length > 3 || !["low", "high"].includes(detail)) return err(req, 400, "اطلاعات تحلیل نامعتبر است.");
+    if (images.some((x: unknown) => typeof x !== "string" || !x || x.length > 5500000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(x))) return err(req, 413, "حجم یا قالب تصویر نامعتبر است.");
     const provider = Deno.env.get("DK_AI_PROVIDER") || "", key = Deno.env.get("DK_AI_API_KEY") || "", modelEnv = Deno.env.get("DK_AI_MODEL") || "";
-    if (!key || !["gemini", "openai", "custom"].includes(provider)) return err(503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
+    if (!key || !["gemini", "openai", "custom"].includes(provider)) return err(req, 503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
     const { data: usage } = await db.from("ai_usage_limits").select("*").eq("user_id", user.id).maybeSingle();
     const windowStart = usage?.window_start && now() - ts(usage.window_start) < 3600 ? usage.window_start : new Date().toISOString();
     const calls = windowStart === usage?.window_start ? usage.calls : 0, pics = windowStart === usage?.window_start ? usage.images : 0;
-    if (calls >= 20 || pics + images.length > 60) return err(429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.");
+    if (calls >= 20 || pics + images.length > 60) return err(req, 429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.");
     await db.from("ai_usage_limits").upsert({ user_id: user.id, window_start: windowStart, calls: calls + 1, images: pics + images.length });
     let endpoint: string, headers: Record<string,string>, payload: unknown, model: string;
     if (provider === "gemini") {
@@ -171,52 +171,52 @@ async function handle(req: Request) {
       payload = { model, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.map((data: string) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + data, detail } }))] }], temperature: 0.2, response_format: { type: "json_object" } };
     }
     const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), redirect: "error", signal: AbortSignal.timeout(90000) });
-    if (!response.ok) return err(502, `سرویس هوش مصنوعی پاسخ خطا داد (${response.status}).`);
+    if (!response.ok) return err(req, 502, `سرویس هوش مصنوعی پاسخ خطا داد (${response.status}).`);
     const result = await response.json();
     const output = provider === "gemini" ? result?.candidates?.[0]?.content?.parts?.[0]?.text : result?.choices?.[0]?.message?.content;
-    if (!output) return err(502, "پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.");
-    return json({ text: output, provider, model });
+    if (!output) return err(req, 502, "پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.");
+    return json(req, { text: output, provider, model });
   }
   if (method === "POST" && path === "/api/visits/sync") {
     const user = await auth(req), rows = await readJson(req);
-    if (!Array.isArray(rows) || rows.length > 300) return err(400, "فهرست بازدیدها نامعتبر است.");
+    if (!Array.isArray(rows) || rows.length > 300) return err(req, 400, "فهرست بازدیدها نامعتبر است.");
     let added = 0, updated = 0;
     for (const v of rows) {
       const { data: old } = await db.from("visits").select("id").eq("user_id", user.id).eq("client_uid", v.client_uid).maybeSingle();
       const record = { user_id: user.id, client_uid: v.client_uid, gh_name: v.gh_name || "", crop: v.crop, stage: v.stage || "", env: v.env || {}, symptoms: v.symptoms || [], diagnoses: v.diagnoses || [], ai_labels: v.ai_labels || [], synced_at: new Date().toISOString() };
       const result = old ? await db.from("visits").update(record).eq("id", old.id) : await db.from("visits").insert(record);
-      if (result.error) return err(500, "ذخیره بازدید انجام نشد.");
+      if (result.error) return err(req, 500, "ذخیره بازدید انجام نشد.");
       old ? updated++ : added++;
     }
-    return json({ ok: true, added, updated });
+    return json(req, { ok: true, added, updated });
   }
   if (method === "GET" && path === "/api/visits") {
     const user = await auth(req), limit = Math.max(1, Math.min(Number(new URL(req.url).searchParams.get("limit") || 50), 200));
     const { data, error } = await db.from("visits").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(limit);
-    if (error) return err(500, "دریافت بازدیدها انجام نشد.");
-    return json((data || []).map(v => ({ id: v.id, gh_name: v.gh_name, crop: v.crop, stage: v.stage, env: v.env, diagnoses: v.diagnoses, created: ts(v.created_at) })));
+    if (error) return err(req, 500, "دریافت بازدیدها انجام نشد.");
+    return json(req, (data || []).map(v => ({ id: v.id, gh_name: v.gh_name, crop: v.crop, stage: v.stage, env: v.env, diagnoses: v.diagnoses, created: ts(v.created_at) })));
   }
   if (method === "POST" && path === "/api/cases/submit") {
     const user = await auth(req), rows = await readJson(req);
-    if (!Array.isArray(rows) || rows.length > 20) return err(400, "فهرست پرونده‌ها نامعتبر است.");
+    if (!Array.isArray(rows) || rows.length > 20) return err(req, 400, "فهرست پرونده‌ها نامعتبر است.");
     let submitted = 0;
     for (const v of rows) {
-      if (!v.client_uid || !v.crop || !v.diagnosis || typeof v.image !== "string" || v.image.length > 6000000) return err(400, "اطلاعات پرونده نامعتبر است.");
+      if (!v.client_uid || !v.crop || !v.diagnosis || typeof v.image !== "string" || v.image.length > 6000000) return err(req, 400, "اطلاعات پرونده نامعتبر است.");
       const { error } = await db.from("case_submissions").upsert({ user_id: user.id, client_uid: v.client_uid, crop: v.crop, stage: v.stage || "", diagnosis: v.diagnosis, note: v.note || "", image: v.image, raw_ai: v.raw_ai || {}, status: "pending" }, { onConflict: "user_id,client_uid", ignoreDuplicates: true });
       if (!error) submitted++;
     }
-    return json({ ok: true, submitted, status: "pending" });
+    return json(req, { ok: true, submitted, status: "pending" });
   }
   if (method === "GET" && path === "/api/admin/cases/pending") {
     await auth(req, true);
     const { data, error } = await db.from("case_submissions").select("*,app_users!case_submissions_user_id_fkey(display_name,username)").eq("status", "pending").order("created_at");
-    if (error) return err(500, "دریافت پرونده‌ها انجام نشد.");
-    return json((data || []).map(c => ({ ...c, created: ts(c.created_at), submitter_name: c.app_users?.display_name, submitter_username: c.app_users?.username })));
+    if (error) return err(req, 500, "دریافت پرونده‌ها انجام نشد.");
+    return json(req, (data || []).map(c => ({ ...c, created: ts(c.created_at), submitter_name: c.app_users?.display_name, submitter_username: c.app_users?.username })));
   }
   const review = path.match(/^\/api\/admin\/cases\/(\d+)\/review$/);
   if (method === "POST" && review) {
     const user = await auth(req, true), id = Number(review[1]), b = await readJson(req);
-    if (!["approve", "reject"].includes(b.action)) return err(400, "عملیات نامعتبر است.");
+    if (!["approve", "reject"].includes(b.action)) return err(req, 400, "عملیات نامعتبر است.");
     const { data, error } = await db.rpc("review_case_atomic", {
       p_case_id: id,
       p_reviewer_id: user.id,
@@ -225,14 +225,14 @@ async function handle(req: Request) {
       p_note: b.note || "",
     });
     if (error) {
-      if (error.code === "P0002") return err(404, "پرونده پیدا نشد.");
-      if (error.code === "P0001") return err(409, "این پرونده قبلاً بررسی شده است.");
-      if (error.code === "22023") return err(400, "عملیات یا تشخیص نهایی معتبر نیست.");
-      return err(500, "ثبت نتیجه بررسی ناموفق بود.");
+      if (error.code === "P0002") return err(req, 404, "پرونده پیدا نشد.");
+      if (error.code === "P0001") return err(req, 409, "این پرونده قبلاً بررسی شده است.");
+      if (error.code === "22023") return err(req, 400, "عملیات یا تشخیص نهایی معتبر نیست.");
+      return err(req, 500, "ثبت نتیجه بررسی ناموفق بود.");
     }
-    return json(data || { ok: true, status: b.action });
+    return json(req, data || { ok: true, status: b.action });
   }
-  if (method === "POST" && path === "/api/dataset/sync") return err(403, "ثبت مستقیم دیتاست غیرفعال است؛ پرونده باید برای تأیید مدیر ارسال شود.");
+  if (method === "POST" && path === "/api/dataset/sync") return err(req, 403, "ثبت مستقیم دیتاست غیرفعال است؛ پرونده باید برای تأیید مدیر ارسال شود.");
   if (method === "GET" && path === "/api/dataset/stats") {
     const user = await auth(req);
     const { count } = await db.from("dataset").select("*", { count: "exact", head: true });
@@ -240,28 +240,28 @@ async function handle(req: Request) {
     const by_crop: Record<string, number> = {};
     for (const x of data || []) by_crop[x.crop] = (by_crop[x.crop] || 0) + 1;
     const { count: pending } = user.role === "admin" ? await db.from("case_submissions").select("*", { count: "exact", head: true }).eq("status", "pending") : { count: 0 };
-    return json({ total: count || 0, by_crop, pending: pending || 0 });
+    return json(req, { total: count || 0, by_crop, pending: pending || 0 });
   }
   if (method === "GET" && path === "/api/dataset") {
     await auth(req);
     const limit = Math.max(1, Math.min(Number(new URL(req.url).searchParams.get("limit") || 100), 500));
     const { data, error } = await db.from("dataset").select("id,crop,stage,diagnosis,note,image,raw_ai,created_at").order("created_at", { ascending: false }).limit(limit);
-    if (error) return err(500, "دریافت دیتاست انجام نشد.");
-    return json((data || []).map(x => ({ ...x, created: ts(x.created_at) })));
+    if (error) return err(req, 500, "دریافت دیتاست انجام نشد.");
+    return json(req, (data || []).map(x => ({ ...x, created: ts(x.created_at) })));
   }
   const del = path.match(/^\/api\/dataset\/(.+)$/);
   if (method === "DELETE" && del) {
     await auth(req, true);
     const { error } = await db.from("dataset").delete().eq("client_uid", decodeURIComponent(del[1]));
-    if (error) return err(500, "حذف رکورد انجام نشد.");
-    return json({ ok: true });
+    if (error) return err(req, 500, "حذف رکورد انجام نشد.");
+    return json(req, { ok: true });
   }
-  return err(404, "مسیر درخواست پیدا نشد.");
+  return err(req, 404, "مسیر درخواست پیدا نشد.");
 }
 Deno.serve(async (req: Request) => {
   try { return await handle(req); }
   catch (e) {
     const status = (e as {status?: number}).status || 500;
-    return err(status, status === 500 ? "خطای داخلی سرور رخ داد." : (e as Error).message);
+    return err(req, status, status === 500 ? "خطای داخلی سرور رخ داد." : (e as Error).message);
   }
 });
