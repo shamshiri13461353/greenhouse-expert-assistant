@@ -190,18 +190,37 @@ def ai_server_config():
         return None
     if provider == "custom":
         parsed = urlsplit(base)
-        local_http = parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
-        if (parsed.scheme != "https" and not local_http) or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+        host = (parsed.hostname or "").lower().rstrip(".")
+        local_http = parsed.scheme == "http" and host in ("127.0.0.1", "localhost")
+        allowed_hosts = {
+            item.strip().lower().rstrip(".")
+            for item in os.getenv("DK_AI_ALLOWED_HOSTS", "").split(",")
+            if item.strip()
+        }
+        # A custom endpoint is an outbound-request capability. Require an explicit
+        # administrator allowlist so user-controlled configuration cannot target
+        # arbitrary internal services or cloud metadata endpoints.
+        if (parsed.scheme != "https" and not local_http) or not host or parsed.username or parsed.password or parsed.fragment or parsed.query:
+            return None
+        if parsed.scheme == "https" and host not in allowed_hosts:
             return None
         if not model:
             return None
     return {"provider": provider, "model": model, "base_url": base, "key": key}
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Do not let an allowed provider redirect a credential-bearing request
+        # to a different host (including a private or metadata address).
+        return None
+
+
 def _ai_http_post(url, headers, payload):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=90) as response:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(req, timeout=90) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # کلید و بدنه کامل پاسخ سرویس در لاگ یا پاسخ کاربر افشا نمی‌شود.
