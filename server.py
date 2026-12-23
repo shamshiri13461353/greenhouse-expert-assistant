@@ -333,6 +333,18 @@ def _ai_http_post(url, headers, payload):
 async def _ai_generate(url, headers, payload):
     return await asyncio.to_thread(_ai_http_post, url, headers, payload)
 
+@app.get("/api/health")
+def health():
+    cfg = ai_server_config()
+    return {
+        "ok": True,
+        "service": "greenhouse-diagnostic-assistant",
+        "ai_configured": bool(cfg),
+        "provider": cfg["provider"] if cfg else None,
+        "model": cfg["model"] if cfg else None,
+    }
+
+
 @app.get("/api/ai/status")
 def ai_status(user=Depends(auth)):
     cfg = ai_server_config()
