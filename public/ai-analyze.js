@@ -104,7 +104,7 @@ const AI = {
     const response = await r.json();
     if (!r.ok) throw new Error(response.detail || `خطای سرور (${r.status})`);
     AI.bumpUsage(b64List.length);
-    return { ms: Date.now() - t0, data: AI.parseJSON(response.text) };
+    return { ms: Date.now() - t0, data: AI.parseJSON(response.text), provider: response.provider || status.provider, model: response.model || status.model || "" };
   },
 
   async toDataURL(url) {
@@ -219,8 +219,8 @@ const AI = {
         note: "تشخیص هوش مصنوعی پس از بررسی کارشناس تأیید شد.",
         image,
         raw_ai: {
-          provider: AI.cfg?.provider || "unknown",
-          model: AI.cfg?.model || "",
+          provider: AI.currentResult?.provider || AI.serverStatus?.provider || "unknown",
+          model: AI.currentResult?.model || AI.serverStatus?.model || "",
           analysis,
           expert_confirmed_diagnosis: dg,
           expert_confirmed_at: new Date().toISOString(),
