@@ -2,7 +2,7 @@
    اتصال به هوش مصنوعی — تحلیل تصویر + زمینه بازدید
    پشتیبانی: OpenAI (سازگار با ChatGPT)، Gemini،
              و هر سرویس سفارشی سازگار با OpenAI (مفید برای ایران)
-   خروجی ساختارمند (JSON) + تأیید کارشناس + ذخیره برچسب
+   خروجی ساختارمند (JSON) + انتخاب تشخیص توسط کارشناس
    ============================================================ */
 
 const escHTML = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
@@ -140,27 +140,6 @@ const AI = {
     }
   },
 
-  // تصویر را پیش از قرارگرفتن در صف سرور به JPEG کم‌حجم تبدیل می‌کند.
-  async submissionImage(url) {
-    const blob = await fetch(url).then(r => r.blob());
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const img = await new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = reject;
-        image.src = objectUrl;
-      });
-      const scale = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.72);
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  },
 
   parseJSON(text) {
     try { return JSON.parse(text); }
@@ -187,7 +166,7 @@ const AI = {
         ${dg.immediate ? `<p><strong>فوری:</strong> ${escHTML(dg.immediate)}</p>` : ""}
         ${dg.solution ? `<p><strong>راه‌حل:</strong> ${escHTML(dg.solution)}</p>` : ""}
         ${dg.lab_warning ? `<p><strong class="rk-warn">آزمایشگاه:</strong> ${escHTML(dg.lab_warning)}</p>` : ""}
-        <button class="btn ghost small ai-confirm" data-i="${i}">تأیید و افزودن به تشخیص‌های من</button>
+        <button class="btn ghost small ai-confirm" data-i="${i}">انتخاب این تشخیص</button>
       </div>`).join("");
     el.innerHTML = `
       <div class="ai-meta">${d.sufficient_image === false ? "⚠️ عکس برای تشخیص قطعی کافی نیست. " : ""}تحلیل در ${fa(Math.round(result.ms / 100) / 10)} ثانیه — نسخه‌ی هوش مصنوعی، تصمیم نهایی با کارشناس.</div>
@@ -201,11 +180,11 @@ const AI = {
         btn.textContent = "در حال ثبت...";
         try {
           await AI.confirmExpert(dg);
-          btn.textContent = "✓ تأیید شد و در صف بررسی مدیر قرار گرفت";
+          btn.textContent = "✓ به‌عنوان تشخیص منتخب ثبت شد";
         } catch (err) {
           btn.disabled = false;
           btn.textContent = "تأیید و افزودن به تشخیص‌های من";
-          alert("ثبت پرونده ناموفق بود: " + err.message);
+          alert("ثبت تشخیص منتخب ناموفق بود: " + err.message);
         }
       });
     });
@@ -231,30 +210,6 @@ const AI = {
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels));
 
-    // تحلیل کامل و تصویر فشرده‌شده فقط پس از تأیید صریح کارشناس وارد صف مدیر می‌شوند.
-    if (typeof SYNC !== "undefined" && PHOTO.files.length) {
-      const image = await AI.submissionImage(PHOTO.files[0].url);
-      const analysis = AI.currentResult ? AI.currentResult.data : {};
-      SYNC.addDataset({
-        client_uid: "ai-" + Date.now() + "-" + Math.floor(Math.random() * 100000),
-        crop: state.crop || "unknown",
-        stage: state.stage || "",
-        diagnosis: dg.name,
-        note: "تشخیص هوش مصنوعی پس از بررسی کارشناس تأیید شد.",
-        image,
-        raw_ai: {
-          provider: AI.currentResult?.provider || AI.serverStatus?.provider || "unknown",
-          model: AI.currentResult?.model || AI.serverStatus?.model || "",
-          analysis,
-          expert_confirmed_diagnosis: dg,
-          expert_confirmed_at: new Date().toISOString(),
-          context: {
-            crop: state.crop, stage: state.stage, env: state.env,
-            symptoms: [...state.symptoms],
-          },
-        },
-      });
-    }
   },
 
   renderStatus() {
