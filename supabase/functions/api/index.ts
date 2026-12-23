@@ -145,11 +145,14 @@ async function handle(req: Request) {
     if (images.some((x: unknown) => typeof x !== "string" || !x || x.length > 5500000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(x))) return err(req, 413, "حجم یا قالب تصویر نامعتبر است.");
     const provider = Deno.env.get("DK_AI_PROVIDER") || "", key = Deno.env.get("DK_AI_API_KEY") || "", modelEnv = Deno.env.get("DK_AI_MODEL") || "";
     if (!key || !["gemini", "openai", "custom"].includes(provider)) return err(req, 503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
-    const { data: usage } = await db.from("ai_usage_limits").select("*").eq("user_id", user.id).maybeSingle();
-    const windowStart = usage?.window_start && now() - ts(usage.window_start) < 3600 ? usage.window_start : new Date().toISOString();
-    const calls = windowStart === usage?.window_start ? usage.calls : 0, pics = windowStart === usage?.window_start ? usage.images : 0;
-    if (calls >= 20 || pics + images.length > 60) return err(req, 429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.");
-    await db.from("ai_usage_limits").upsert({ user_id: user.id, window_start: windowStart, calls: calls + 1, images: pics + images.length });
+    const { data: quotaAllowed, error: quotaError } = await db.rpc("consume_ai_usage", {
+      p_user_id: user.id,
+      p_image_count: images.length,
+      p_call_limit: 20,
+      p_image_limit: 60,
+    });
+    if (quotaError) return err(req, 500, "ثبت سهمیه تحلیل هوش مصنوعی ناموفق بود.");
+    if (!quotaAllowed) return err(req, 429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.");
     let endpoint: string, headers: Record<string,string>, payload: unknown, model: string;
     if (provider === "gemini") {
       model = modelEnv || "gemini-2.5-flash";
