@@ -169,8 +169,22 @@
         <label class="field"><span>دمای روز (°C)</span><input id="tempDay" type="number" inputmode="decimal" placeholder="۲۴"></label>
         <label class="field"><span>دمای شب (°C)</span><input id="tempNight" type="number" inputmode="decimal" placeholder="۱۸"></label>
         <label class="field"><span>رطوبت نسبی (٪)</span><input id="humidity" type="number" inputmode="numeric" placeholder="۶۵"></label>
-        <label class="field"><span>EC محلول غذایی</span><input id="ec" type="number" step="0.1" inputmode="decimal" placeholder="۲.۵"></label>
-        <label class="field"><span>pH محلول / خاک</span><input id="ph" type="number" step="0.1" inputmode="decimal" placeholder="۶.۵"></label>
+        <label class="field"><span>EC محلول غذایی ورودی (dS/m)</span><input id="ec" type="number" step="0.1" inputmode="decimal" placeholder="۲.۵"></label>
+        <label class="field"><span>pH محلول غذایی ورودی</span><input id="ph" type="number" step="0.1" inputmode="decimal" placeholder="۵.۸"></label>
+        <label class="field"><span>EC زه‌آب / زهکش (dS/m)</span><input id="ecDrain" type="number" step="0.1" inputmode="decimal" placeholder="۳.۰"></label>
+        <label class="field"><span>pH زه‌آب</span><input id="phDrain" type="number" step="0.1" inputmode="decimal" placeholder="۶.۲"></label>
+        <label class="field"><span>EC آب خام (dS/m)</span><input id="ecWater" type="number" step="0.1" inputmode="decimal" placeholder="۰.۵"></label>
+        <label class="field"><span>درصد زه‌آب (٪)</span><input id="drainagePct" type="number" step="1" inputmode="numeric" placeholder="۲۰"></label>
+        <label class="field"><span>تعداد نوبت آبیاری در روز</span><input id="irrigations" type="number" step="1" inputmode="numeric" placeholder="۸"></label>
+        <label class="field"><span>بستر کشت</span>
+          <select id="substrate">
+            <option value="">انتخاب نشده</option>
+            <option value="coco_perlite">کوکوپیت / پرلیت</option>
+            <option value="rockwool">راک‌وول</option>
+            <option value="soil">خاک</option>
+            <option value="other">سایر</option>
+          </select>
+        </label>
         <label class="field"><span>وضعیت تهویه</span>
           <select id="ventilation">
             <option value="ok">مطلوب</option>
@@ -194,7 +208,7 @@
 
     <div class="card photo-card">
       <h3>📷 عکس بوته یا برگ مشکل‌دار</h3>
-      <p class="hint">عکس را بارگذاری کنید تا الگوهای رنگی (زردی، لکه، پودر سفید، سوختگی) تحلیل شود و عارضه‌های محتمل پیشنهاد گردد. عکس در گزارش ذخیره می‌شود.</p>
+      <p class="hint">عکس را همراه با علائم و اطلاعات محلول غذایی و زه‌آب بررسی می‌کنیم. تحلیل تصویری به‌تنهایی تشخیص قطعی محسوب نمی‌شود.</p>
       <input type="file" id="photoInput" accept="image/*" multiple hidden>
       <div class="photo-actions">
         <button class="btn ghost" id="photoBtn" type="button">انتخاب عکس از گالری / دوربین</button>
