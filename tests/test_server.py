@@ -190,6 +190,14 @@ def test_ai_proxy_requires_login_and_rejects_oversized_images(app_client, monkey
     assert oversized.status_code == 413
 
 
+def test_registration_rejects_oversized_display_name(app_client):
+    response = app_client.post(
+        "/api/register",
+        json={"username": "bounded-name", "password": "secure-password", "name": "x" * 121},
+    )
+    assert response.status_code == 422
+
+
 def test_public_registration_is_throttled_per_source_ip(app_client):
     for index in range(5):
         response = app_client.post(
