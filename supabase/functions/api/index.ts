@@ -66,11 +66,16 @@ async function handle(req: Request) {
     const b = await readJson(req);
     const username = String(b.username || "").trim(), password = String(b.password || "");
     if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
-    const { data: exists } = await db.from("app_users").select("id").eq("username", username).maybeSingle();
-    if (exists) return err(409, "این نام کاربری قبلاً ثبت شده است.");
-    const { error } = await db.from("app_users").insert({ username, password_hash: await pwHash(password), display_name: String(b.name || username), role: "expert" });
-    if (error) return err(500, "ثبت حساب کاربری انجام نشد.");
-    return json({ ok: true, role: "expert", message: "حساب کارشناس ایجاد شد." });
+    const { data: role, error } = await db.rpc("register_app_user", {
+      p_username: username,
+      p_password_hash: await pwHash(password),
+      p_display_name: String(b.name || username),
+    });
+    if (error) {
+      if (error.code === "23505") return err(409, "این نام کاربری قبلاً ثبت شده است.");
+      return err(500, "ثبت حساب کاربری انجام نشد.");
+    }
+    return json({ ok: true, role, message: role === "admin" ? "حساب مدیر اولیه ایجاد شد." : "حساب کارشناس ایجاد شد." });
   }
   if (method === "POST" && path === "/api/login") {
     const b = await readJson(req), username = String(b.username || "").trim(), password = String(b.password || "");
