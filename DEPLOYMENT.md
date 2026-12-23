@@ -102,3 +102,8 @@ DK_AI_MODEL=gpt-4o-mini
 ## محدودیت ثبت‌نام عمومی
 
 برای کاهش ساخت حساب‌های خودکار، ثبت‌نام از هر IP پس از ۵ تلاش در یک بازه یک‌ساعته برای یک ساعت محدود می‌شود. این محدودیت در بک‌اند Python و Supabase Edge Function اعمال می‌شود؛ در Edge از RPC اتمیک `consume_registration_attempt` و در Python از تراکنش SQLite استفاده می‌شود.
+
+
+## پیش‌نمایش GitHub Pages
+
+Workflow پیش‌نمایش به‌صورت دستی اجرا می‌شود تا زمانی که Pages site مخزن توسط مالک فعال شود. یک‌بار در Settings → Pages، منبع Build and deployment را روی GitHub Actions قرار دهید؛ سپس از Actions، workflow با نام `Deploy preview to GitHub Pages` را با شاخه `audit/approval-flow-hardening` اجرا کنید. GitHub App متصل فعلاً مجوز ایجاد اولیه Pages site را ندارد.
