@@ -135,7 +135,19 @@ const SYNC = {
     SYNC.renderStatus();
     return j;
   },
-  logout() {
+  async logout() {
+    const base = SYNC.srvCfg().replace(/\\/+$/, "");
+    const token = SYNC.token();
+    if (base && token) {
+      try {
+        await fetch(`${base}/api/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (_) {
+        // خروج محلی حتی در حالت آفلاین انجام می‌شود؛ نشست سرور تا پایان اعتبار باقی می‌ماند.
+      }
+    }
     localStorage.removeItem("srv_token");
     localStorage.removeItem("srv_user");
     localStorage.removeItem("srv_role");
