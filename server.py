@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(__file__)
 DB = os.path.join(BASE_DIR, "server.db")
-TOKENS = {}  # MVP: نشست‌ها تا زمان راه‌اندازی مجدد فرایند معتبرند.
 app = FastAPI(title="Dastyar Karshenas Backend")
 app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("DK_CORS_ORIGINS", "*").split(",") if x.strip()], allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
 
@@ -19,6 +18,8 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, pwhash TEXT, name TEXT, created REAL)""")
     cols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
     if "role" not in cols: c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'expert'")
+    c.execute("""CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,revoked REAL,FOREIGN KEY(user_id) REFERENCES users(id))""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires)")
     c.execute("""CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,gh_name TEXT,crop TEXT,stage TEXT,env TEXT,symptoms TEXT,diagnoses TEXT,ai_labels TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,raw_ai TEXT NOT NULL DEFAULT '{}',created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     dataset_cols = {r[1] for r in c.execute("PRAGMA table_info(dataset)")}
@@ -48,12 +49,18 @@ def verify_pw(pw: str, stored: str) -> bool:
     return secrets.compare_digest(legacy, stored)
 
 def auth(authorization: str = Header(default="")):
-    tok = authorization.replace("Bearer ", "").strip()
-    uid = TOKENS.get(tok)
-    if not uid: raise HTTPException(401, "توکن نامعتبر یا منقضی است — دوباره وارد شوید.")
+    scheme, _, tok = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not tok.strip():
+        raise HTTPException(401, "توکن نامعتبر یا منقضی است — دوباره وارد شوید.")
+    token_hash = hashlib.sha256(tok.strip().encode()).hexdigest()
     with db() as con:
-        row = con.execute("SELECT id,role FROM users WHERE id=?", (uid,)).fetchone()
-    if not row: raise HTTPException(401, "حساب کاربری یافت نشد.")
+        row = con.execute(
+            """SELECT u.id,u.role FROM sessions s
+               JOIN users u ON u.id=s.user_id
+               WHERE s.token_hash=? AND s.revoked IS NULL AND s.expires>?""",
+            (token_hash, time.time()),
+        ).fetchone()
+    if not row: raise HTTPException(401, "توکن نامعتبر یا منقضی است — دوباره وارد شوید.")
     return dict(row)
 
 def admin(user=Depends(auth)):
@@ -110,8 +117,25 @@ def login(c: Cred):
         if not (row["pwhash"] or "").startswith("pbkdf2$"):
             con.execute("UPDATE users SET pwhash=? WHERE id=?", (hash_pw(c.password), row["id"]))
             con.commit()
-    tok = secrets.token_hex(32); TOKENS[tok] = row["id"]
-    return {"token": tok, "name": row["name"], "role": row["role"] or "expert"}
+    tok = secrets.token_urlsafe(32)
+    now = time.time()
+    ttl = max(3600, min(int(os.getenv("DK_SESSION_TTL_SECONDS", str(30 * 24 * 3600))), 90 * 24 * 3600))
+    token_hash = hashlib.sha256(tok.encode()).hexdigest()
+    with db() as con:
+        con.execute("DELETE FROM sessions WHERE expires<=? OR revoked IS NOT NULL", (now,))
+        con.execute("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)", (token_hash, row["id"], now, now + ttl))
+        con.commit()
+    return {"token": tok, "name": row["name"], "role": row["role"] or "expert", "expires_at": now + ttl}
+
+@app.post("/api/logout")
+def logout(authorization: str = Header(default=""), user=Depends(auth)):
+    tok = authorization.partition(" ")[2].strip()
+    token_hash = hashlib.sha256(tok.encode()).hexdigest()
+    with db() as con:
+        con.execute("UPDATE sessions SET revoked=? WHERE token_hash=? AND user_id=? AND revoked IS NULL", (time.time(), token_hash, user["id"]))
+        con.commit()
+    return {"ok": True}
+
 
 @app.post("/api/visits/sync")
 def sync_visits(visits: list[VisitIn], user=Depends(auth)):
