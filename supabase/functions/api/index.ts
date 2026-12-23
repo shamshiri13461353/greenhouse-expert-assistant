@@ -26,6 +26,32 @@ async function pwHash(pw: string) {
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, key, 256));
   return `pbkdf2$310000$${hex(salt)}$${hex(bits)}`;
 }
+let adminBootstrap: Promise<void> | null = null;
+async function ensureAdminAccount() {
+  const username = (Deno.env.get("DK_ADMIN_USERNAME") || "").trim();
+  const password = Deno.env.get("DK_ADMIN_PASSWORD") || "";
+  if (!username && !password) return;
+  if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) {
+    throw new Error("DK_ADMIN_USERNAME و DK_ADMIN_PASSWORD باید معتبر و در محیط سرور تنظیم شوند.");
+  }
+  if (!adminBootstrap) {
+    adminBootstrap = (async () => {
+      const { error: insertError } = await db.from("app_users").upsert({
+        username,
+        password_hash: await pwHash(password),
+        display_name: "مدیر سامانه",
+        role: "admin",
+      }, { onConflict: "username", ignoreDuplicates: true });
+      if (insertError) throw new Error("ایجاد حساب مدیر اولیه ناموفق بود.");
+      const { error: promoteError } = await db.from("app_users").update({ role: "admin" }).eq("username", username);
+      if (promoteError) throw new Error("تنظیم نقش مدیر اولیه ناموفق بود.");
+    })().catch(error => {
+      adminBootstrap = null;
+      throw error;
+    });
+  }
+  await adminBootstrap;
+}
 async function verifyPw(pw: string, stored: string) {
   if (stored.startsWith("pbkdf2$")) {
     try {
@@ -276,7 +302,7 @@ async function handle(req: Request) {
   return err(req, 404, "مسیر درخواست پیدا نشد.");
 }
 Deno.serve(async (req: Request) => {
-  try { return await handle(req); }
+  try { await ensureAdminAccount(); return await handle(req); }
   catch (e) {
     const status = (e as {status?: number}).status || 500;
     return err(req, status, status === 500 ? "خطای داخلی سرور رخ داد." : (e as Error).message);
