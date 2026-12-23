@@ -203,7 +203,7 @@ const AI = {
           btn.textContent = "✓ به‌عنوان تشخیص منتخب ثبت شد";
         } catch (err) {
           btn.disabled = false;
-          btn.textContent = "تأیید و افزودن به تشخیص‌های من";
+          btn.textContent = "انتخاب این تشخیص";
           alert("ثبت تشخیص منتخب ناموفق بود: " + err.message);
         }
       });
@@ -211,25 +211,38 @@ const AI = {
   },
 
   async confirmExpert(dg) {
-    // ۱) افزودن علامت شاخص نزدیک‌ترین عارضه‌ی پایگاه دانش (اگر بود)
-    const match = KB_ALL.find(x => dg.name && (x.name.includes(dg.name) || dg.name.includes(x.name.split("(")[0].trim())));
-    if (match && match.crops.includes(state.crop)) {
-      const firstSym = Object.keys(match.symptoms)[0];
-      state.symptoms.add(match.id + "|" + firstSym);
-      const cb = document.querySelector(`.sym input[data-dis="${match.id}"][value="${CSS.escape(firstSym)}"]`);
-      if (cb) cb.checked = true;
-    }
-    // ۲) ذخیره برچسب برای دیتاست فاز ۲ (عکس + تشخیص تأییدشده‌ی کارشناس)
+    // انتخاب کارشناس به‌عنوان یک فرضیه مستقل ثبت می‌شود؛ هیچ علامت مشاهده‌نشده‌ای خودکار تیک نمی‌خورد.
+    const name = String(dg.name || "").trim();
+    if (!name) throw new Error("نام تشخیص در پاسخ هوش مصنوعی خالی است.");
+    const categoryMap = {
+      "تغذیه‌ای": "تغذیه‌ای", "شوری": "تغذیه‌ای", "ریشه‌ای": "فیزیولوژیک",
+      "آفت": "آفت", "بیماری": "بیماری", "اقلیمی": "اقلیمی",
+    };
+    const recs = {
+      "شواهد موافق": dg.evidence || "",
+      "شواهد مخالف / محدودیت": dg.evidence_against || "",
+      "بررسی بعدی": dg.next_checks || "",
+      "اقدام فوری": dg.immediate || "",
+      "راه‌حل پیشنهادی": dg.solution || "",
+      "هشدار آزمایشگاهی": dg.lab_warning || "",
+    };
+    const item = {
+      dis: { id: null, name, cat: categoryMap[dg.category] || "هوش مصنوعی", recs },
+      score: Number(dg.confidence) || 0,
+      conf: Math.max(0, Math.min(100, Number(dg.confidence) || 0)),
+      source: "ai",
+    };
+    state.aiConfirmed = state.aiConfirmed.filter(x => x.dis.name.trim().toLowerCase() !== name.toLowerCase());
+    state.aiConfirmed.push(item);
     const labels = JSON.parse(localStorage.getItem("ai_labels") || "[]");
     labels.push({
       ts: new Date().toISOString(),
       crop: state.crop, stage: state.stage, env: state.env,
       image_count: PHOTO.files.length,
-      ai_diagnosis: dg.name,
+      ai_diagnosis: name,
       confirmed_by: "کارشناس",
     });
-    localStorage.setItem("ai_labels", JSON.stringify(labels));
-
+    localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
   },
 
   renderStatus() {
