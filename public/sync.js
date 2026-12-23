@@ -6,7 +6,7 @@
 
 const SYNC = {
   KEY: "sync_queue",
-  srvCfg: () => localStorage.getItem("srv_url") || window.location.origin,  // same-origin backend by default; override only for a separate API host
+  srvCfg: () => localStorage.getItem("srv_url") || (["localhost","127.0.0.1"].includes(window.location.hostname) ? window.location.origin : ""),  // Pages is static; never assume it hosts the API
   token: () => localStorage.getItem("srv_token") || "",
   user: () => localStorage.getItem("srv_user") || "",
 
