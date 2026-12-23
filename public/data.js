@@ -314,7 +314,7 @@ const KB = [
 /* شرط‌های زمینه‌ساز: ورودی مرحله ۲ به عبارت قابل‌فهم */
 const COND_LABELS = {
   ph_high:      { label: "pH بالای ۷ (قلیایی)", check: d => (+d.ph || 0) >= 7.0 },
-  ec_high:      { label: "EC بالا (بیش از ۳.۵)", check: d => (+d.ec || 0) >= 3.5 },
+  ec_high:      { label: "EC محلول ورودی یا زه‌آب بالا (بیش از ۳.۵)", check: d => Math.max(+d.ec || 0, +d.ecDrain || 0) >= 3.5 },
   temp_high:    { label: "دمای روز بالای ۳۲ درجه", check: d => (+d.tempDay || 0) >= 32 },
   temp_low:     { label: "دمای شب زیر ۱۴ درجه", check: d => (+d.tempNight || 0) < 14 },
   humidity_high:{ label: "رطوبت نسبی بالای ۸۵٪", check: d => (+d.humidity || 0) >= 85 },
