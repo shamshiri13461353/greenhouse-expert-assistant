@@ -1,0 +1,22 @@
+# Runtime and local secrets
+server.db
+server.db-*
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local tooling
+.DS_Store
+.idea/
+.vscode/
