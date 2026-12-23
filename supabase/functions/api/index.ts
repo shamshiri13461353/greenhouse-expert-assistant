@@ -92,7 +92,8 @@ async function handle(req: Request) {
   if (method === "POST" && path === "/api/register") {
     const b = await readJson(req);
     const username = String(b.username || "").trim(), password = String(b.password || "");
-    if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(req, 400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
+    const displayName = String(b.name || username);
+    if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200 || displayName.length > 120) return err(req, 400, "نام کاربری یا مشخصات حساب از محدوده مجاز خارج است.");
     const ip = req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
     const identity = await sha("register|" + ip);
     const { data: registrationAllowed, error: rateError } = await db.rpc("consume_registration_attempt", {
@@ -104,7 +105,7 @@ async function handle(req: Request) {
     const { data: role, error } = await db.rpc("register_app_user", {
       p_username: username,
       p_password_hash: await pwHash(password),
-      p_display_name: String(b.name || username),
+      p_display_name: displayName,
     });
     if (error) {
       if (error.code === "23505") return err(req, 409, "این نام کاربری قبلاً ثبت شده است.");
@@ -212,7 +213,12 @@ async function handle(req: Request) {
     if (!Array.isArray(rows) || rows.length > 20) return err(req, 400, "فهرست پرونده‌ها نامعتبر است.");
     let submitted = 0;
     for (const v of rows) {
-      if (!v.client_uid || !v.crop || !v.diagnosis || typeof v.image !== "string" || v.image.length > 6000000) return err(req, 400, "اطلاعات پرونده نامعتبر است.");
+      if (typeof v.client_uid !== "string" || !v.client_uid || v.client_uid.length > 120 ||
+          typeof v.crop !== "string" || !v.crop || v.crop.length > 80 ||
+          typeof v.stage !== "undefined" && String(v.stage).length > 80 ||
+          typeof v.diagnosis !== "string" || !v.diagnosis || v.diagnosis.length > 300 ||
+          typeof v.note !== "undefined" && String(v.note).length > 2000 ||
+          typeof v.image !== "string" || v.image.length > 6000000) return err(req, 400, "اطلاعات پرونده نامعتبر است.");
       const { error } = await db.from("case_submissions").upsert({ user_id: user.id, client_uid: v.client_uid, crop: v.crop, stage: v.stage || "", diagnosis: v.diagnosis, note: v.note || "", image: v.image, raw_ai: v.raw_ai || {}, status: "pending" }, { onConflict: "user_id,client_uid", ignoreDuplicates: true });
       if (!error) submitted++;
     }
