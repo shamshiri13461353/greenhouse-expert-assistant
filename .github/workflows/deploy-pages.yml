@@ -2,8 +2,12 @@ name: Deploy preview to GitHub Pages
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - audit/approval-flow-hardening
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
