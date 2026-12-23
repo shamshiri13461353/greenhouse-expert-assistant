@@ -246,14 +246,33 @@ def test_custom_ai_provider_rejects_plain_http_remote_hosts(monkeypatch):
     assert server.ai_server_config() is None
 
 
-def test_custom_ai_provider_accepts_https_endpoint(monkeypatch):
+def test_custom_ai_provider_accepts_allowlisted_https_endpoint(monkeypatch):
     monkeypatch.setenv("DK_AI_PROVIDER", "custom")
     monkeypatch.setenv("DK_AI_API_KEY", "custom-secret")
     monkeypatch.setenv("DK_AI_MODEL", "vision-model")
     monkeypatch.setenv("DK_AI_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("DK_AI_ALLOWED_HOSTS", "api.example.test")
     cfg = server.ai_server_config()
     assert cfg["base_url"] == "https://api.example.test/v1"
     assert cfg["key"] == "custom-secret"
+
+
+def test_custom_ai_provider_rejects_unallowlisted_https_endpoint(monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "custom")
+    monkeypatch.setenv("DK_AI_API_KEY", "custom-secret")
+    monkeypatch.setenv("DK_AI_MODEL", "vision-model")
+    monkeypatch.setenv("DK_AI_BASE_URL", "https://169.254.169.254/latest")
+    monkeypatch.delenv("DK_AI_ALLOWED_HOSTS", raising=False)
+    assert server.ai_server_config() is None
+
+
+def test_custom_ai_provider_rejects_query_string_in_base_url(monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "custom")
+    monkeypatch.setenv("DK_AI_API_KEY", "custom-secret")
+    monkeypatch.setenv("DK_AI_MODEL", "vision-model")
+    monkeypatch.setenv("DK_AI_BASE_URL", "https://api.example.test/v1?key=leaked")
+    monkeypatch.setenv("DK_AI_ALLOWED_HOSTS", "api.example.test")
+    assert server.ai_server_config() is None
 
 
 def test_public_assets_are_served_without_exposing_backend_files(app_client):
