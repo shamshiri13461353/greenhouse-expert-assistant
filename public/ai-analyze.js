@@ -5,6 +5,10 @@
    خروجی ساختارمند (JSON) + تأیید کارشناس + ذخیره برچسب
    ============================================================ */
 
+const escHTML = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[ch]));
+
 const AI = {
   cfg: null,
   currentResult: null,
@@ -155,21 +159,21 @@ const AI = {
     const cards = (d.diagnoses || []).map((dg, i) => `
       <div class="ai-diag">
         <div class="result-head">
-          <h4>${i === 0 ? "🤖 " : ""}${dg.name}</h4>
+          <h4>${i === 0 ? "🤖 " : ""}${escHTML(dg.name)}</h4>
           <span class="conf">${fa(dg.confidence || 0)}٪</span>
         </div>
         <div class="bar"><div class="bar-fill" style="width:${Math.min(100, dg.confidence || 0)}%"></div></div>
-        ${dg.evidence ? `<p><strong>شواهد:</strong> ${dg.evidence}</p>` : ""}
-        ${dg.immediate ? `<p><strong>فوری:</strong> ${dg.immediate}</p>` : ""}
-        ${dg.solution ? `<p><strong>راه‌حل:</strong> ${dg.solution}</p>` : ""}
-        ${dg.lab_warning ? `<p><strong class="rk-warn">آزمایشگاه:</strong> ${dg.lab_warning}</p>` : ""}
+        ${dg.evidence ? `<p><strong>شواهد:</strong> ${escHTML(dg.evidence)}</p>` : ""}
+        ${dg.immediate ? `<p><strong>فوری:</strong> ${escHTML(dg.immediate)}</p>` : ""}
+        ${dg.solution ? `<p><strong>راه‌حل:</strong> ${escHTML(dg.solution)}</p>` : ""}
+        ${dg.lab_warning ? `<p><strong class="rk-warn">آزمایشگاه:</strong> ${escHTML(dg.lab_warning)}</p>` : ""}
         <button class="btn ghost small ai-confirm" data-i="${i}">تأیید و افزودن به تشخیص‌های من</button>
       </div>`).join("");
     el.innerHTML = `
       <div class="ai-meta">${d.sufficient_image === false ? "⚠️ عکس برای تشخیص قطعی کافی نیست. " : ""}تحلیل در ${fa(Math.round(result.ms / 100) / 10)} ثانیه — نسخه‌ی هوش مصنوعی، تصمیم نهایی با کارشناس.</div>
-      ${d.image_notes ? `<p class="hint">👁 ${d.image_notes}</p>` : ""}
+      ${d.image_notes ? `<p class="hint">👁 ${escHTML(d.image_notes)}</p>` : ""}
       ${cards || `<p class="hint">تشخیصی ارائه نشد.</p>`}
-      ${d.expert_note ? `<p class="hint"><strong>نکته:</strong> ${d.expert_note}</p>` : ""}`;
+      ${d.expert_note ? `<p class="hint"><strong>نکته:</strong> ${escHTML(d.expert_note)}</p>` : ""}`;
     el.querySelectorAll(".ai-confirm").forEach(btn => {
       btn.addEventListener("click", async () => {
         const dg = d.diagnoses[+btn.dataset.i];
