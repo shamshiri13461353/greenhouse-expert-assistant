@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 BASE_DIR = os.path.dirname(__file__)
 DB = os.path.join(BASE_DIR, "server.db")
 app = FastAPI(title="Dastyar Karshenas Backend")
-app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("DK_CORS_ORIGINS", "*").split(",") if x.strip()], allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
 
 def db():
     c = sqlite3.connect(DB)
