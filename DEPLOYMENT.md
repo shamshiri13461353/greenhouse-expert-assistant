@@ -107,3 +107,8 @@ DK_AI_MODEL=gpt-4o-mini
 ## پیش‌نمایش GitHub Pages
 
 Workflow پیش‌نمایش به‌صورت دستی اجرا می‌شود تا زمانی که Pages site مخزن توسط مالک فعال شود. یک‌بار در Settings → Pages، منبع Build and deployment را روی GitHub Actions قرار دهید؛ سپس از Actions، workflow با نام `Deploy preview to GitHub Pages` را با شاخه `audit/approval-flow-hardening` اجرا کنید. GitHub App متصل فعلاً مجوز ایجاد اولیه Pages site را ندارد.
+
+
+## اعتبارسنجی ورودی‌های API
+
+نام نمایشی حساب حداکثر ۱۲۰ نویسه، نام گلخانه ۱۲۰ نویسه، شناسه پرونده ۱۲۰ نویسه، تشخیص ۳۰۰ نویسه و یادداشت پرونده/بازبینی ۲۰۰۰ نویسه محدود شده‌اند. این محدودیت‌ها در مدل‌های Pydantic بک‌اند Python و مسیرهای متناظر Supabase Edge اعمال می‌شوند.
