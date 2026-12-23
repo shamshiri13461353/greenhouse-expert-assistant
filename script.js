@@ -405,7 +405,7 @@ $("srvRegister").addEventListener("click", async () => {
     renderSession(); alert("ثبت‌نام و ورود موفق.");
   } catch (e) { alert(e.message); }
 });
-$("srvLogout").addEventListener("click", () => { SYNC.logout(); renderSession(); });
+$("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); });
 $("srvHistory").addEventListener("click", () => loadHistory());
 $("adminReviewBtn").addEventListener("click", () => loadAdminReviews());
 async function loadAdminReviews() {
