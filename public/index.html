@@ -104,14 +104,13 @@
           <p class="hint on" id="srvWho"></p>
           <div class="row">
             <button class="btn ghost grow" id="srvHistory" type="button">تاریخچه بازدیدها</button>
-            <button class="btn ghost grow" id="adminReviewBtn" type="button" hidden>بررسی پرونده‌های کارشناسان</button>
+            
             <button class="btn ghost grow" id="srvLogout" type="button">خروج از حساب</button>
           </div>
         </div>
-        <div id="adminReviewPanel" class="card" hidden><h3>پرونده‌های در انتظار تأیید</h3><p class="hint" id="adminReviewStatus"></p><div id="adminReviewList"></div></div>
         <p class="hint" id="syncStatus"></p>
-        <button class="btn primary block" id="syncBtn" type="button">⬆ ارسال صف به سرور</button>
-        <p class="hint">بازدیدها و دیتاست حتی بدون اینترنت ثبت می‌شوند و در صف می‌مانند؛ با اتصال، یک‌جا ارسال می‌شوند. داده‌های محلی پاک نمی‌شوند.</p>
+        <button class="btn primary block" id="syncBtn" type="button">⬆ همگام‌سازی سوابق بازدید</button>
+        <p class="hint">سوابق بازدید حتی بدون اینترنت روی همین دستگاه ذخیره می‌شوند و پس از اتصال، در صورت ورود به حساب سرور همگام‌سازی خواهند شد.</p>
       </details>
       <button class="btn primary block" id="toStep2">ادامه ← ثبت شرایط محیطی</button>
     </div>
@@ -130,7 +129,7 @@
   <!-- کتابخانه‌ی آموزشی / دیتاست -->
   <section id="step-ds" class="step">
     <h2 class="step-title">📚 کتابخانه‌ی آموزشی</h2>
-    <p class="hint">عکس و تشخیص را ارسال کنید؛ پس از تأیید مدیر سامانه وارد دیتاست معتبر و مشترک می‌شود. موارد ثبت‌شده در این دستگاه به‌تنهایی دیتاست مرکزی محسوب نمی‌شوند. محصول و مرحله‌ی رشد فعال در این صفحه، برچسب عکس‌ها می‌شود؛ اگر محصول فعال ندارید، اول از صفحه‌ی اصلی انتخابش کنید.</p>
+    <p class="hint">عکس‌های نمونه را همراه با تشخیص کارشناسی‌شده در کتابخانه آموزشی همین دستگاه ذخیره کنید. این نمونه‌ها برای مرور و آموزش کارشناس هستند و به‌صورت خودکار مبنای تشخیص قطعی قرار نمی‌گیرند. محصول و مرحله رشد فعال، به هر نمونه برچسب می‌زند.</p>
     <div class="card">
       <h3 style="font-size:15px;margin-bottom:8px">افزودن عکس</h3>
       <input type="file" id="dsPhoto" accept="image/*" multiple hidden>
@@ -145,7 +144,7 @@
       <label class="field"><span>یادداشت (اختیاری)</span>
         <input id="dsNote" type="text" placeholder="مثلاً: گلخانه شماره ۲، آلودگی در کانون ورودی">
       </label>
-      <button class="btn primary block" id="dsSave" type="button">ارسال برای تأیید مدیر</button>
+      <button class="btn primary block" id="dsSave" type="button">ذخیره نمونه در کتابخانه آموزشی</button>
     </div>
     <div class="card">
       <div class="row" style="margin:0">
@@ -156,7 +155,6 @@
       </div>
       <p class="hint" id="dsCount"></p>
     </div>
-    <div class="card"><h3>بانک معتبر مشترک</h3><p class="hint">این بخش فقط پرونده‌هایی را نشان می‌دهد که مدیر سامانه تأیید کرده است.</p><div id="dsCentralList"></div></div>
     <div id="dsList"></div>
     <div class="row sticky-actions">
       <button class="btn ghost grow" id="dsBack">→ بازگشت</button>
