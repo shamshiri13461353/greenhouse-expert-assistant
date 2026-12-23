@@ -376,11 +376,50 @@ function renderSession() {
   $("srvSessionBox").hidden = !logged;
   if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (SYNC.role() === "admin" ? " — مدیر سامانه" : " — کارشناس");
 }
-$("srvUrl").value = SYNC.srvCfg();
+$("srvUrl").value = localStorage.getItem("srv_url") || "";
+function saveApiUrl() {
+  const raw = $("srvUrl").value.trim().replace(/\\/+$/, "");
+  if (!raw) {
+    localStorage.removeItem("srv_url");
+    AI.serverStatus = null;
+    AI.refreshServerStatus();
+    SYNC.renderStatus();
+    return "";
+  }
+  let parsed;
+  try { parsed = new URL(raw); } catch (_) { throw new Error("آدرس API معتبر نیست."); }
+  if (!["https:", "http:"].includes(parsed.protocol) || (parsed.protocol === "http:" && !["localhost", "127.0.0.1"].includes(parsed.hostname))) {
+    throw new Error("برای سرور واقعی فقط HTTPS مجاز است.");
+  }
+  if (parsed.pathname !== "/" || parsed.search || parsed.hash || parsed.username || parsed.password) {
+    throw new Error("فقط آدرس اصلی سرور را وارد کنید؛ مسیر، پارامتر یا اطلاعات ورود مجاز نیست.");
+  }
+  localStorage.setItem("srv_url", parsed.origin);
+  AI.serverStatus = null;
+  SYNC.renderStatus();
+  return parsed.origin;
+}
+$("saveApiUrl").addEventListener("click", () => {
+  try {
+    const url = saveApiUrl();
+    if (!url) { alert("آدرس API پاک شد."); return; }
+    AI.refreshServerStatus().then(status => alert(status.message || (status.reachable ? "اتصال به API برقرار است." : "اتصال برقرار نشد.")));
+  } catch (e) { alert(e.message); }
+});
+$("checkApiBtn").addEventListener("click", async () => {
+  const btn = $("checkApiBtn");
+  try {
+    saveApiUrl();
+    btn.disabled = true; btn.textContent = "در حال بررسی...";
+    const status = await AI.refreshServerStatus();
+    alert(status.message || (status.reachable ? "اتصال API برقرار است." : "اتصال API برقرار نشد."));
+  } catch (e) { alert(e.message); }
+  finally { btn.disabled = false; btn.textContent = "بررسی اتصال"; }
+});
 (function () { renderSession(); SYNC.renderStatus(); })();
 
 $("srvLogin").addEventListener("click", async () => {
-  localStorage.setItem("srv_url", $("srvUrl").value.trim());
+  saveApiUrl();
   try {
     await SYNC.login($("srvUser").value.trim(), $("srvPass").value);
     renderSession(); await AI.refreshServerStatus(); alert("ورود موفق.");
