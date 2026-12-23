@@ -123,7 +123,7 @@ const SYNC = {
         : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این گوشی ذخیره می‌شوند).";
       el.className = "hint off";
     } else {
-      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length + q.cases.length)} مورد در صف ارسال`;
+      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length)} مورد در صف ارسال`;
       el.className = "hint on";
     }
     const btn = $("syncBtn");
