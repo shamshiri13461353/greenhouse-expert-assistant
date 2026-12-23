@@ -86,26 +86,48 @@ const AI = {
 
   /* ---------- فراخوانی سرویس ---------- */
   async refreshServerStatus() {
-    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\/+$/, "") : "";
+    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\\/+$/, "") : "";
     const token = typeof SYNC !== "undefined" ? SYNC.token() : "";
-    if (!base || !token) {
-      AI.serverStatus = { configured: false, message: "ابتدا به حساب سرور وارد شوید." };
+    if (!base) {
+      AI.serverStatus = { reachable: false, configured: false, message: "آدرس API پیکربندی نشده است. GitHub Pages فقط رابط کاربری را میزبانی می‌کند و سرور تحلیل باید جداگانه مستقر شود." };
       AI.renderStatus();
+      const info = $("aiServerConfigStatus");
+      if (info) info.textContent = AI.serverStatus.message;
       return AI.serverStatus;
     }
     try {
-      const r = await fetch(`${base}/api/ai/status`, { headers: { Authorization: `Bearer ${token}` } });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || "وضعیت سرویس قابل دریافت نیست.");
-      AI.serverStatus = data;
+      const healthResponse = await fetch(`${base}/api/health`, { headers: { "Accept": "application/json" } });
+      const health = await healthResponse.json().catch(() => ({}));
+      if (!healthResponse.ok || health.ok !== true) {
+        throw new Error(health.detail || `API در دسترس نیست (HTTP ${healthResponse.status}).`);
+      }
+      AI.serverStatus = {
+        reachable: true,
+        configured: !!health.ai_configured,
+        provider: health.provider,
+        model: health.model,
+        message: health.ai_configured ? "" : "سرور در دسترس است، اما کلید و مدل هوش مصنوعی در محیط سرور تنظیم نشده‌اند.",
+      };
+      if (!health.ai_configured) {
+        // Backend is alive, but no provider credentials are configured.
+      } else if (!token) {
+        AI.serverStatus.message = "سرور و سرویس هوش مصنوعی آماده‌اند؛ برای تحلیل عکس ابتدا وارد حساب کاربری شوید.";
+      } else {
+        const statusResponse = await fetch(`${base}/api/ai/status`, { headers: { Authorization: `Bearer ${token}` } });
+        const status = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(status.detail || "نشست ورود معتبر نیست؛ دوباره وارد شوید.");
+        AI.serverStatus = { ...AI.serverStatus, ...status, reachable: true };
+      }
     } catch (err) {
-      AI.serverStatus = { configured: false, message: err.message };
+      AI.serverStatus = { reachable: false, configured: false, message: err.message || "ارتباط با API برقرار نشد." };
     }
     AI.renderStatus();
     const info = $("aiServerConfigStatus");
-    if (info) info.textContent = AI.serverStatus.configured
-      ? `سرویس آماده است: ${AI.serverStatus.provider} · مدل: ${AI.serverStatus.model || "پیش‌فرض"}`
-      : (AI.serverStatus.message || "سرویس هوش مصنوعی روی سرور تنظیم نشده است.");
+    if (info) info.textContent = AI.serverStatus.reachable
+      ? (AI.serverStatus.configured
+        ? `سرور متصل است · ${AI.serverStatus.provider || "AI"} · مدل ${AI.serverStatus.model || "پیش‌فرض"}${token ? "" : " · ورود لازم است"}`
+        : AI.serverStatus.message)
+      : AI.serverStatus.message;
     return AI.serverStatus;
   },
 
@@ -249,16 +271,18 @@ const AI = {
     const el = $("aiStatus");
     if (!el) return;
     const u = AI.usage();
-    const configured = !!(AI.serverStatus && AI.serverStatus.configured);
-    if (!configured) {
-      el.textContent = (AI.serverStatus && AI.serverStatus.message) || "هوش مصنوعی روی سرور پیکربندی نشده است؛ ابتدا به حساب سرور وارد شوید.";
+    const status = AI.serverStatus || {};
+    const configured = !!status.configured;
+    const loggedIn = typeof SYNC !== "undefined" && !!SYNC.token();
+    if (!status.reachable || !configured || !loggedIn) {
+      el.textContent = status.message || "برای تحلیل عکس، اتصال API و ورود به حساب لازم است.";
       el.className = "hint off";
     } else {
-      const p = { openai: "OpenAI", gemini: "Gemini", custom: "سرویس سفارشی" }[AI.serverStatus.provider] || "هوش مصنوعی";
-      el.textContent = `فعال روی سرور: ${p} · مدل: ${AI.serverStatus.model || "پیش‌فرض"} · کیفیت ${AI.cfg?.quality === "high" ? "دقیق" : "اقتصادی"} · تاکنون ${fa(u.calls)} تحلیل (${fa(u.images)} عکس)`;
+      const p = { openai: "OpenAI", gemini: "Gemini", custom: "سرویس سفارشی" }[status.provider] || "هوش مصنوعی";
+      el.textContent = `متصل و آماده · ${p} · مدل: ${status.model || "پیش‌فرض"} · کیفیت ${AI.cfg?.quality === "high" ? "دقیق" : "اقتصادی"} · ${fa(u.calls)} تحلیل در این دستگاه`;
       el.className = "hint on";
     }
     const btn = $("aiAnalyzeBtn");
-    if (btn) btn.disabled = !configured || !PHOTO.files.length;
+    if (btn) btn.disabled = !configured || !loggedIn || !PHOTO.files.length;
   },
 };
