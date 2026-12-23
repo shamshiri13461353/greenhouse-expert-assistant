@@ -254,3 +254,35 @@ def test_custom_ai_provider_accepts_https_endpoint(monkeypatch):
     cfg = server.ai_server_config()
     assert cfg["base_url"] == "https://api.example.test/v1"
     assert cfg["key"] == "custom-secret"
+
+
+def test_public_assets_are_served_without_exposing_backend_files(app_client):
+    index = app_client.get("/")
+    assert index.status_code == 200
+    assert "دستیار" in index.text
+    assert app_client.get("/script.js").status_code == 200
+    assert app_client.get("/server.py").status_code == 404
+    assert app_client.get("/server.db").status_code == 404
+
+
+def test_a2wsgi_adapter_exposes_asgi_app_as_wsgi():
+    from a2wsgi import ASGIMiddleware
+    from wsgiref.util import setup_testing_defaults
+    from io import BytesIO
+
+    async def tiny_asgi(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
+        await send({"type": "http.response.body", "body": b"passenger-ok"})
+
+    environ = {}
+    setup_testing_defaults(environ)
+    environ["PATH_INFO"] = "/"
+    environ["REQUEST_METHOD"] = "GET"
+    environ["wsgi.input"] = BytesIO(b"")
+    result = {}
+    def start_response(status, headers, exc_info=None):
+        result["status"] = status
+        result["headers"] = headers
+    body = b"".join(ASGIMiddleware(tiny_asgi)(environ, start_response))
+    assert result["status"].startswith("200")
+    assert body == b"passenger-ok"
