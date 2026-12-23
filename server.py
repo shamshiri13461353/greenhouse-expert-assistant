@@ -1,6 +1,6 @@
 """دستیار کارشناس — بک‌اند فاز A با گردش تأیید پرونده‌ها."""
 import sqlite3, json, hashlib, os, time, secrets, asyncio, urllib.request, urllib.error
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from typing import Optional
@@ -21,6 +21,7 @@ def db():
     if "role" not in cols: c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'expert'")
     c.execute("""CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,revoked REAL,FOREIGN KEY(user_id) REFERENCES users(id))""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires)")
+    c.execute("""CREATE TABLE IF NOT EXISTS login_attempts(identity TEXT PRIMARY KEY,attempts INTEGER NOT NULL,window_start REAL NOT NULL,locked_until REAL NOT NULL DEFAULT 0)""")
     c.execute("""CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,gh_name TEXT,crop TEXT,stage TEXT,env TEXT,symptoms TEXT,diagnoses TEXT,ai_labels TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,raw_ai TEXT NOT NULL DEFAULT '{}',created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     dataset_cols = {r[1] for r in c.execute("PRAGMA table_info(dataset)")}
@@ -115,11 +116,29 @@ def register(c: Cred):
     return {"ok": True, "role": "expert", "message": "حساب کارشناس ایجاد شد."}
 
 @app.post("/api/login")
-def login(c: Cred):
+def login(c: Cred, request: Request):
+    now = time.time()
+    client_ip = request.client.host if request.client else "unknown"
+    identity = hashlib.sha256((c.username.strip().casefold() + "|" + client_ip).encode()).hexdigest()
     with db() as con:
+        attempt = con.execute("SELECT * FROM login_attempts WHERE identity=?", (identity,)).fetchone()
+        if attempt and attempt["locked_until"] > now:
+            raise HTTPException(429, "تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.")
+        if attempt and now - attempt["window_start"] > 900:
+            con.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
+            attempt = None
         row = con.execute("SELECT * FROM users WHERE username=?", (c.username,)).fetchone()
         if not row or not verify_pw(c.password, row["pwhash"] or ""):
+            count = (attempt["attempts"] if attempt else 0) + 1
+            start = attempt["window_start"] if attempt else now
+            locked_until = now + 900 if count >= 10 else 0
+            con.execute(
+                "INSERT INTO login_attempts(identity,attempts,window_start,locked_until) VALUES(?,?,?,?) ON CONFLICT(identity) DO UPDATE SET attempts=excluded.attempts,window_start=excluded.window_start,locked_until=excluded.locked_until",
+                (identity, count, start, locked_until),
+            )
+            con.commit()
             raise HTTPException(401, "نام کاربری یا گذرواژه اشتباه است.")
+        con.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
         if not (row["pwhash"] or "").startswith("pbkdf2$"):
             con.execute("UPDATE users SET pwhash=? WHERE id=?", (hash_pw(c.password), row["id"]))
             con.commit()
