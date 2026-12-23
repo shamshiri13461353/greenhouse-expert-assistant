@@ -8,6 +8,7 @@
 const AI = {
   cfg: null,
   currentResult: null,
+  serverStatus: null,
 
   load() {
     try { AI.cfg = JSON.parse(localStorage.getItem("ai_cfg") || "null"); } catch (e) { AI.cfg = null; }
@@ -57,23 +58,44 @@ const AI = {
   },
 
   /* ---------- فراخوانی سرویس ---------- */
-  async call(images) {
-    if (!AI.cfg || !AI.cfg.key) throw new Error("کلید API تنظیم نشده است.");
-    const prompt = AI.buildPrompt();
-    const detail = AI.cfg.quality === "high" ? "high" : "low";
-    const imgs = images.map(pf => pf.url); // blob/data url
-    const b64List = await Promise.all(imgs.map(AI.toDataURL));
-    const t0 = Date.now();
-
-    let text;
-    if (AI.cfg.provider === "gemini") {
-      text = await AI.callGemini(prompt, b64List, detail);
-    } else {
-      // openai یا custom (هر دو سازگار با OpenAI)
-      text = await AI.callOpenAI(prompt, b64List, detail);
+  async refreshServerStatus() {
+    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\\/+$/, "") : "";
+    const token = typeof SYNC !== "undefined" ? SYNC.token() : "";
+    if (!base || !token) {
+      AI.serverStatus = { configured: false, message: "ابتدا به حساب سرور وارد شوید." };
+      AI.renderStatus();
+      return AI.serverStatus;
     }
+    try {
+      const r = await fetch(`${base}/api/ai/status`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "وضعیت سرویس قابل دریافت نیست.");
+      AI.serverStatus = data;
+    } catch (err) {
+      AI.serverStatus = { configured: false, message: err.message };
+    }
+    AI.renderStatus();
+    return AI.serverStatus;
+  },
+
+  async call(images) {
+    if (!images || !images.length || images.length > 3) throw new Error("برای تحلیل، یک تا سه تصویر انتخاب کنید.");
+    const status = await AI.refreshServerStatus();
+    if (!status.configured) throw new Error(status.message || "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
+    const prompt = AI.buildPrompt();
+    const detail = AI.cfg?.quality === "high" ? "high" : "low";
+    const b64List = await Promise.all(images.map(pf => AI.toDataURL(pf.url)));
+    const t0 = Date.now();
+    const base = SYNC.srvCfg().replace(/\\/+$/, "");
+    const r = await fetch(`${base}/api/ai/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+      body: JSON.stringify({ prompt, images: b64List, detail }),
+    });
+    const response = await r.json();
+    if (!r.ok) throw new Error(response.detail || `خطای سرور (${r.status})`);
     AI.bumpUsage(b64List.length);
-    return { ms: Date.now() - t0, data: AI.parseJSON(text) };
+    return { ms: Date.now() - t0, data: AI.parseJSON(response.text) };
   },
 
   async toDataURL(url) {
@@ -270,15 +292,16 @@ const AI = {
     const el = $("aiStatus");
     if (!el) return;
     const u = AI.usage();
-    if (!AI.cfg || !AI.cfg.key) {
-      el.textContent = "هوش مصنوعی غیرفعال است — کلید API را در ⚙ تنظیمات وارد کنید.";
+    const configured = !!(AI.serverStatus && AI.serverStatus.configured);
+    if (!configured) {
+      el.textContent = (AI.serverStatus && AI.serverStatus.message) || "هوش مصنوعی روی سرور پیکربندی نشده است؛ ابتدا به حساب سرور وارد شوید.";
       el.className = "hint off";
     } else {
-      const p = { openai: "ChatGPT (OpenAI)", gemini: "Gemini", custom: "سرویس سفارشی" }[AI.cfg.provider];
-      el.textContent = `فعال: ${p} · کیفیت ${AI.cfg.quality === "high" ? "دقیق" : "اقتصادی"} · تاکنون ${fa(u.calls)} تحلیل (${fa(u.images)} عکس)`;
+      const p = { openai: "OpenAI", gemini: "Gemini", custom: "سرویس سفارشی" }[AI.serverStatus.provider] || "هوش مصنوعی";
+      el.textContent = `فعال روی سرور: ${p} · مدل: ${AI.serverStatus.model || "پیش‌فرض"} · کیفیت ${AI.cfg?.quality === "high" ? "دقیق" : "اقتصادی"} · تاکنون ${fa(u.calls)} تحلیل (${fa(u.images)} عکس)`;
       el.className = "hint on";
     }
     const btn = $("aiAnalyzeBtn");
-    if (btn) btn.disabled = !(AI.cfg && AI.cfg.key) || !PHOTO.files.length;
+    if (btn) btn.disabled = !configured || !PHOTO.files.length;
   },
 };
