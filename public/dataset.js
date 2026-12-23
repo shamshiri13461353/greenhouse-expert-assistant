@@ -86,7 +86,7 @@ const DS = {
       const img = document.createElement("img");
       img.className = "ds-thumb";
       img.alt = String(e.diagnosis || "تصویر دیتاست");
-      img.src = typeof e.image === "string" && /^data:image\\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
+      img.src = typeof e.image === "string" && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
       const info = document.createElement("div");
       info.className = "ds-info";
       const title = document.createElement("strong");
@@ -127,7 +127,7 @@ const DS = {
       entries.forEach(e => {
         const box = document.createElement("div"); box.className = "ds-item";
         const img = document.createElement("img"); img.className = "ds-thumb";
-        img.src = typeof e.image === "string" && /^data:image\\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
+        img.src = typeof e.image === "string" && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(e.image) ? e.image : "";
         img.alt = "نمونه تأییدشده";
         const info = document.createElement("div"); info.className = "ds-info";
         const title = document.createElement("strong"); title.textContent = e.diagnosis;
