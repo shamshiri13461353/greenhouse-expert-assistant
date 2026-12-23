@@ -236,3 +236,21 @@ def test_ai_proxy_enforces_per_user_hourly_quota(app_client, monkeypatch):
     second = app_client.post("/api/ai/analyze", json=request, headers=auth("expert-token"))
     assert first.status_code == 200
     assert second.status_code == 429
+
+
+def test_custom_ai_provider_rejects_plain_http_remote_hosts(monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "custom")
+    monkeypatch.setenv("DK_AI_API_KEY", "custom-secret")
+    monkeypatch.setenv("DK_AI_MODEL", "vision-model")
+    monkeypatch.setenv("DK_AI_BASE_URL", "http://169.254.169.254/latest")
+    assert server.ai_server_config() is None
+
+
+def test_custom_ai_provider_accepts_https_endpoint(monkeypatch):
+    monkeypatch.setenv("DK_AI_PROVIDER", "custom")
+    monkeypatch.setenv("DK_AI_API_KEY", "custom-secret")
+    monkeypatch.setenv("DK_AI_MODEL", "vision-model")
+    monkeypatch.setenv("DK_AI_BASE_URL", "https://api.example.test/v1")
+    cfg = server.ai_server_config()
+    assert cfg["base_url"] == "https://api.example.test/v1"
+    assert cfg["key"] == "custom-secret"
