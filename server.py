@@ -23,6 +23,7 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,revoked REAL,FOREIGN KEY(user_id) REFERENCES users(id))""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires)")
     c.execute("""CREATE TABLE IF NOT EXISTS login_attempts(identity TEXT PRIMARY KEY,attempts INTEGER NOT NULL,window_start REAL NOT NULL,locked_until REAL NOT NULL DEFAULT 0)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS ai_usage_limits(user_id INTEGER PRIMARY KEY,window_start REAL NOT NULL,calls INTEGER NOT NULL,images INTEGER NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id))""")
     c.execute("""CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,gh_name TEXT,crop TEXT,stage TEXT,env TEXT,symptoms TEXT,diagnoses TEXT,ai_labels TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,raw_ai TEXT NOT NULL DEFAULT '{}',created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
     dataset_cols = {r[1] for r in c.execute("PRAGMA table_info(dataset)")}
@@ -209,6 +210,25 @@ async def ai_analyze(req: AIAnalyzeIn, user=Depends(auth)):
         raise HTTPException(503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.")
     if req.detail not in ("low", "high"):
         raise HTTPException(400, "کیفیت تصویر نامعتبر است.")
+    call_limit = max(1, min(int(os.getenv("DK_AI_MAX_CALLS_PER_HOUR", "20")), 1000))
+    image_limit = max(1, min(int(os.getenv("DK_AI_MAX_IMAGES_PER_HOUR", "60")), 3000))
+    now = time.time()
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        usage = con.execute("SELECT * FROM ai_usage_limits WHERE user_id=?", (user["id"],)).fetchone()
+        if not usage or now - usage["window_start"] >= 3600:
+            calls, image_count, window_start = 0, 0, now
+        else:
+            calls, image_count, window_start = usage["calls"], usage["images"], usage["window_start"]
+        over_limit = calls >= call_limit or image_count + len(req.images) > image_limit
+        if not over_limit:
+            con.execute(
+                "INSERT INTO ai_usage_limits(user_id,window_start,calls,images) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET window_start=excluded.window_start,calls=excluded.calls,images=excluded.images",
+                (user["id"], window_start, calls + 1, image_count + len(req.images)),
+            )
+            con.commit()
+    if over_limit:
+        raise HTTPException(429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.")
     for image in req.images:
         if len(image) > 5_500_000 or not image:
             raise HTTPException(413, "حجم یا قالب تصویر نامعتبر است.")
