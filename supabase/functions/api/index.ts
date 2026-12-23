@@ -95,17 +95,12 @@ async function handle(req: Request) {
     if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(req, 400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
     const ip = req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
     const identity = await sha("register|" + ip);
-    const { data: attempt } = await db.from("login_attempts").select("*").eq("identity_hash", identity).maybeSingle();
-    if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now()) return err(req, 429, "تعداد ثبت‌نام از این اتصال بیش از حد بوده است؛ یک ساعت دیگر دوباره امتحان کنید.");
-    const current = attempt && now() - ts(attempt.window_start) <= 3600 ? attempt : null;
-    const count = (current?.attempts || 0) + 1;
-    const { error: rateError } = await db.from("login_attempts").upsert({
-      identity_hash: identity,
-      attempts: count,
-      window_start: current?.window_start || new Date().toISOString(),
-      locked_until: count >= 5 ? new Date(Date.now() + 3600000).toISOString() : new Date(0).toISOString(),
+    const { data: registrationAllowed, error: rateError } = await db.rpc("consume_registration_attempt", {
+      p_identity_hash: identity,
+      p_limit: 5,
     });
     if (rateError) return err(req, 500, "کنترل محدودیت ثبت‌نام ناموفق بود.");
+    if (!registrationAllowed) return err(req, 429, "تعداد ثبت‌نام از این اتصال بیش از حد بوده است؛ یک ساعت دیگر دوباره امتحان کنید.");
     const { data: role, error } = await db.rpc("register_app_user", {
       p_username: username,
       p_password_hash: await pwHash(password),
