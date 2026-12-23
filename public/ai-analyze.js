@@ -86,7 +86,7 @@ const AI = {
 
   /* ---------- فراخوانی سرویس ---------- */
   async refreshServerStatus() {
-    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\\/+$/, "") : "";
+    const base = typeof SYNC !== "undefined" ? SYNC.srvCfg().replace(/\/+$/, "") : "";
     const token = typeof SYNC !== "undefined" ? SYNC.token() : "";
     if (!base) {
       AI.serverStatus = { reachable: false, configured: false, message: "آدرس API پیکربندی نشده است. GitHub Pages فقط رابط کاربری را میزبانی می‌کند و سرور تحلیل باید جداگانه مستقر شود." };
