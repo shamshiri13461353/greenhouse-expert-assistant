@@ -80,6 +80,10 @@ const AI = {
       AI.serverStatus = { configured: false, message: err.message };
     }
     AI.renderStatus();
+    const info = $("aiServerConfigStatus");
+    if (info) info.textContent = AI.serverStatus.configured
+      ? `سرویس آماده است: ${AI.serverStatus.provider} · مدل: ${AI.serverStatus.model || "پیش‌فرض"}`
+      : (AI.serverStatus.message || "سرویس هوش مصنوعی روی سرور تنظیم نشده است.");
     return AI.serverStatus;
   },
 
