@@ -7,6 +7,7 @@
 
 const AI = {
   cfg: null,
+  currentResult: null,
 
   load() {
     try { AI.cfg = JSON.parse(localStorage.getItem("ai_cfg") || "null"); } catch (e) { AI.cfg = null; }
@@ -82,6 +83,28 @@ const AI = {
       fr.onload = () => res(fr.result.split(",")[1]);
       fr.readAsDataURL(blob);
     });
+  },
+
+  // تصویر را پیش از قرارگرفتن در صف سرور به JPEG کم‌حجم تبدیل می‌کند.
+  async submissionImage(url) {
+    const blob = await fetch(url).then(r => r.blob());
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = objectUrl;
+      });
+      const scale = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.72);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
   },
 
   async callOpenAI(prompt, b64s, detail) {
@@ -160,6 +183,7 @@ const AI = {
   /* ---------- رابط نتیجه + تأیید کارشناس ---------- */
   render(result) {
     const el = $("aiResult");
+    AI.currentResult = result;
     const d = result.data;
     const cards = (d.diagnoses || []).map((dg, i) => `
       <div class="ai-diag">
@@ -180,16 +204,23 @@ const AI = {
       ${cards || `<p class="hint">تشخیصی ارائه نشد.</p>`}
       ${d.expert_note ? `<p class="hint"><strong>نکته:</strong> ${d.expert_note}</p>` : ""}`;
     el.querySelectorAll(".ai-confirm").forEach(btn => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const dg = d.diagnoses[+btn.dataset.i];
-        AI.confirmExpert(dg);
-        btn.textContent = "✓ تأیید شد و ثبت گردید";
         btn.disabled = true;
+        btn.textContent = "در حال ثبت...";
+        try {
+          await AI.confirmExpert(dg);
+          btn.textContent = "✓ تأیید شد و در صف بررسی مدیر قرار گرفت";
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "تأیید و افزودن به تشخیص‌های من";
+          alert("ثبت پرونده ناموفق بود: " + err.message);
+        }
       });
     });
   },
 
-  confirmExpert(dg) {
+  async confirmExpert(dg) {
     // ۱) افزودن علامت شاخص نزدیک‌ترین عارضه‌ی پایگاه دانش (اگر بود)
     const match = KB_ALL.find(x => dg.name && (x.name.includes(dg.name) || dg.name.includes(x.name.split("(")[0].trim())));
     if (match && match.crops.includes(state.crop)) {
@@ -208,6 +239,31 @@ const AI = {
       confirmed_by: "کارشناس",
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels));
+
+    // تحلیل کامل و تصویر فشرده‌شده فقط پس از تأیید صریح کارشناس وارد صف مدیر می‌شوند.
+    if (typeof SYNC !== "undefined" && PHOTO.files.length) {
+      const image = await AI.submissionImage(PHOTO.files[0].url);
+      const analysis = AI.currentResult ? AI.currentResult.data : {};
+      SYNC.addDataset({
+        client_uid: "ai-" + Date.now() + "-" + Math.floor(Math.random() * 100000),
+        crop: state.crop || "unknown",
+        stage: state.stage || "",
+        diagnosis: dg.name,
+        note: "تشخیص هوش مصنوعی پس از بررسی کارشناس تأیید شد.",
+        image,
+        raw_ai: {
+          provider: AI.cfg?.provider || "unknown",
+          model: AI.cfg?.model || "",
+          analysis,
+          expert_confirmed_diagnosis: dg,
+          expert_confirmed_at: new Date().toISOString(),
+          context: {
+            crop: state.crop, stage: state.stage, env: state.env,
+            symptoms: [...state.symptoms],
+          },
+        },
+      });
+    }
   },
 
   renderStatus() {
