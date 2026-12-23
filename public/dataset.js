@@ -26,7 +26,7 @@ const DS = {
       id: Date.now() + "" + Math.floor(Math.random() * 1000),
       ts: new Date().toISOString(),
       crop, stage, diagnosis, note: note || "",
-      source: "ارسال‌شده توسط کارشناس — در انتظار تأیید مدیر",
+      source: "نمونه آموزشی ثبت‌شده توسط کارشناس",
       status: "local",
       image: dataUrl,
     });
