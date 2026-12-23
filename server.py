@@ -307,13 +307,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+MAX_AI_PROVIDER_RESPONSE_BYTES = 2_000_000
+
+
 def _ai_http_post(url, headers, payload):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         opener = urllib.request.build_opener(_NoRedirect)
         with opener.open(req, timeout=90) as response:
-            return json.loads(response.read().decode("utf-8"))
+            raw = response.read(MAX_AI_PROVIDER_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_AI_PROVIDER_RESPONSE_BYTES:
+                raise HTTPException(502, "پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.")
+            return json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # کلید و بدنه کامل پاسخ سرویس در لاگ یا پاسخ کاربر افشا نمی‌شود.
         detail = exc.read(500).decode("utf-8", "replace")
