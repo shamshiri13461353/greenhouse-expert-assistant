@@ -190,6 +190,20 @@ def test_ai_proxy_requires_login_and_rejects_oversized_images(app_client, monkey
     assert oversized.status_code == 413
 
 
+def test_public_registration_is_throttled_per_source_ip(app_client):
+    for index in range(5):
+        response = app_client.post(
+            "/api/register",
+            json={"username": f"new-expert-{index}", "password": "secure-password", "name": "کارشناس"},
+        )
+        assert response.status_code == 200
+    blocked = app_client.post(
+        "/api/register",
+        json={"username": "another-expert", "password": "secure-password", "name": "کارشناس"},
+    )
+    assert blocked.status_code == 429
+
+
 def test_login_is_throttled_after_repeated_failures(app_client):
     for _ in range(10):
         response = app_client.post("/api/login", json={"username": "missing-user", "password": "wrong-password"})
