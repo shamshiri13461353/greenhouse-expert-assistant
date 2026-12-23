@@ -424,6 +424,39 @@ async function loadAdminReviews() {
       const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username}`;
       const note = document.createElement("span"); note.className = "hint"; note.textContent = c.note || "بدون یادداشت";
       info.append(title, meta, note);
+
+      // جزئیات تحلیل خام برای تصمیم آگاهانه مدیر؛ همه متن‌ها با textContent درج می‌شوند.
+      let rawAI = {};
+      try { rawAI = typeof c.raw_ai === "string" ? JSON.parse(c.raw_ai || "{}") : (c.raw_ai || {}); } catch (_) {}
+      if (rawAI && Object.keys(rawAI).length) {
+        const details = document.createElement("details");
+        details.className = "ai-review-details";
+        const summary = document.createElement("summary");
+        summary.textContent = "مشاهده تحلیل هوش مصنوعی و زمینه تأیید کارشناس";
+        const body = document.createElement("div");
+        body.className = "hint";
+        const provider = document.createElement("p");
+        provider.textContent = "سرویس: " + (rawAI.provider || "نامشخص") + " · مدل: " + (rawAI.model || "پیش‌فرض");
+        body.appendChild(provider);
+        const analysis = rawAI.analysis || {};
+        if (analysis.image_notes) {
+          const imageNotes = document.createElement("p");
+          imageNotes.textContent = "مشاهده تصویری هوش مصنوعی: " + analysis.image_notes;
+          body.appendChild(imageNotes);
+        }
+        (analysis.diagnoses || []).forEach((d, index) => {
+          const item = document.createElement("p");
+          item.textContent = (index + 1) + ") " + (d.name || "بدون نام") + " · اطمینان: " + (d.confidence ?? "—") + "٪" + (d.evidence ? " · شواهد: " + d.evidence : "") + (d.lab_warning ? " · هشدار آزمایشگاه: " + d.lab_warning : "");
+          body.appendChild(item);
+        });
+        if (rawAI.expert_confirmed_diagnosis?.name) {
+          const confirmed = document.createElement("p");
+          confirmed.textContent = "تشخیص انتخاب‌شده توسط کارشناس: " + rawAI.expert_confirmed_diagnosis.name;
+          body.appendChild(confirmed);
+        }
+        details.append(summary, body);
+        info.appendChild(details);
+      }
       const actions = document.createElement("div"); actions.className = "row";
       const approve = document.createElement("button"); approve.className = "btn primary small"; approve.textContent = "تأیید";
       const reject = document.createElement("button"); reject.className = "btn ghost small"; reject.textContent = "رد";
