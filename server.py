@@ -6,12 +6,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from typing import Optional
+from contextlib import asynccontextmanager
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(__file__)
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DB = os.path.join(BASE_DIR, "server.db")
-app = FastAPI(title="Dastyar Karshenas Backend")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    setup_admin()
+    yield
+
+
+app = FastAPI(title="Dastyar Karshenas Backend", lifespan=lifespan)
 CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
 
@@ -174,7 +181,6 @@ class ReviewIn(BaseModel):
     diagnosis: Optional[str] = Field(default=None, max_length=300)
     note: str = Field(default="", max_length=2000)
 
-@app.on_event("startup")
 def setup_admin():
     with db() as con:
         username, password = os.getenv("DK_ADMIN_USERNAME", "").strip(), os.getenv("DK_ADMIN_PASSWORD", "")
