@@ -1,0 +1,188 @@
+"""دستیار کارشناس — بک‌اند فاز A با گردش تأیید پرونده‌ها."""
+import sqlite3, json, hashlib, os, time, secrets
+from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from typing import Optional
+from pydantic import BaseModel, Field
+
+BASE_DIR = os.path.dirname(__file__)
+DB = os.path.join(BASE_DIR, "server.db")
+TOKENS = {}  # MVP: نشست‌ها تا زمان راه‌اندازی مجدد فرایند معتبرند.
+app = FastAPI(title="Dastyar Karshenas Backend")
+app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("DK_CORS_ORIGINS", "*").split(",") if x.strip()], allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+
+def db():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, pwhash TEXT, name TEXT, created REAL)""")
+    cols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
+    if "role" not in cols: c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'expert'")
+    c.execute("""CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,gh_name TEXT,crop TEXT,stage TEXT,env TEXT,symptoms TEXT,diagnoses TEXT,ai_labels TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS dataset(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,client_uid TEXT,crop TEXT,stage TEXT,diagnosis TEXT,note TEXT,image TEXT,created REAL,synced REAL,UNIQUE(user_id,client_uid))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS case_submissions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,client_uid TEXT NOT NULL,crop TEXT NOT NULL,stage TEXT DEFAULT '',diagnosis TEXT NOT NULL,note TEXT DEFAULT '',image TEXT NOT NULL,raw_ai TEXT DEFAULT '{}',status TEXT NOT NULL DEFAULT 'pending',reviewer_id INTEGER,reviewed_at REAL,review_note TEXT DEFAULT '',created REAL NOT NULL,UNIQUE(user_id,client_uid))""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_cases_status_created ON case_submissions(status,created)")
+    c.commit()
+    return c
+
+def hash_pw(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    rounds = 310000
+    digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, rounds)
+    return f"pbkdf2${rounds}${salt.hex()}${digest.hex()}"
+
+def verify_pw(pw: str, stored: str) -> bool:
+    # پشتیبانی از هش SHA256 نسخه قبلی و ارتقای خودکار آن پس از ورود موفق.
+    if stored.startswith("pbkdf2$"):
+        try:
+            _, rounds, salt_hex, digest_hex = stored.split("$", 3)
+            digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt_hex), int(rounds)).hex()
+            return secrets.compare_digest(digest, digest_hex)
+        except Exception:
+            return False
+    legacy = hashlib.sha256(("dk-salt-" + pw).encode()).hexdigest()
+    return secrets.compare_digest(legacy, stored)
+
+def auth(authorization: str = Header(default="")):
+    tok = authorization.replace("Bearer ", "").strip()
+    uid = TOKENS.get(tok)
+    if not uid: raise HTTPException(401, "توکن نامعتبر یا منقضی است — دوباره وارد شوید.")
+    with db() as con:
+        row = con.execute("SELECT id,role FROM users WHERE id=?", (uid,)).fetchone()
+    if not row: raise HTTPException(401, "حساب کاربری یافت نشد.")
+    return dict(row)
+
+def admin(user=Depends(auth)):
+    if user["role"] != "admin": raise HTTPException(403, "این بخش فقط برای مدیر سامانه قابل دسترسی است.")
+    return user
+
+class Cred(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=200)
+    name: str = ""
+class VisitIn(BaseModel):
+    client_uid: str; gh_name: str = ""; crop: str; stage: str
+    env: dict = {}; symptoms: list = []; diagnoses: list = []; ai_labels: list = []
+class CaseIn(BaseModel):
+    client_uid: str = Field(min_length=1, max_length=120)
+    crop: str = Field(min_length=1, max_length=80)
+    stage: str = ""
+    diagnosis: str = Field(min_length=1, max_length=300)
+    note: str = ""
+    image: str = Field(min_length=20, max_length=6000000)
+    raw_ai: dict = {}
+class ReviewIn(BaseModel):
+    action: str
+    diagnosis: Optional[str] = None
+    note: str = ""
+
+@app.on_event("startup")
+def setup_admin():
+    with db() as con:
+        username, password = os.getenv("DK_ADMIN_USERNAME", "").strip(), os.getenv("DK_ADMIN_PASSWORD", "")
+        if username and password:
+            row = con.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
+            if row:
+                con.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
+            else:
+                con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'admin')", (username, hash_pw(password), "مدیر سامانه", time.time()))
+            con.commit()
+
+@app.post("/api/register")
+def register(c: Cred):
+    if len(c.username.strip()) < 3 or len(c.password) < 8: raise HTTPException(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.")
+    with db() as con:
+        try: con.execute("INSERT INTO users(username,pwhash,name,created,role) VALUES(?,?,?,?, 'expert')", (c.username, hash_pw(c.password), c.name or c.username, time.time()))
+        except sqlite3.IntegrityError: raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است.")
+        con.commit()
+    return {"ok": True, "role": "expert", "message": "حساب کارشناس ایجاد شد."}
+
+@app.post("/api/login")
+def login(c: Cred):
+    with db() as con:
+        row = con.execute("SELECT * FROM users WHERE username=?", (c.username,)).fetchone()
+        if not row or not verify_pw(c.password, row["pwhash"] or ""):
+            raise HTTPException(401, "نام کاربری یا گذرواژه اشتباه است.")
+        if not (row["pwhash"] or "").startswith("pbkdf2$"):
+            con.execute("UPDATE users SET pwhash=? WHERE id=?", (hash_pw(c.password), row["id"]))
+            con.commit()
+    tok = secrets.token_hex(32); TOKENS[tok] = row["id"]
+    return {"token": tok, "name": row["name"], "role": row["role"] or "expert"}
+
+@app.post("/api/visits/sync")
+def sync_visits(visits: list[VisitIn], user=Depends(auth)):
+    added = updated = 0
+    with db() as con:
+        for v in visits:
+            cur = con.execute("""INSERT INTO visits(user_id,client_uid,gh_name,crop,stage,env,symptoms,diagnoses,ai_labels,created,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,client_uid) DO UPDATE SET gh_name=excluded.gh_name,env=excluded.env,symptoms=excluded.symptoms,diagnoses=excluded.diagnoses,ai_labels=excluded.ai_labels,synced=excluded.synced""", (user["id"],v.client_uid,v.gh_name,v.crop,v.stage,json.dumps(v.env,ensure_ascii=False),json.dumps(v.symptoms,ensure_ascii=False),json.dumps(v.diagnoses,ensure_ascii=False),json.dumps(v.ai_labels,ensure_ascii=False),time.time(),time.time()))
+            if cur.rowcount > 0: added += 1
+            else: updated += 1
+        con.commit()
+    return {"ok":True,"added":added,"updated":updated}
+
+@app.get("/api/visits")
+def list_visits(limit: int=50, user=Depends(auth)):
+    with db() as con: rows=con.execute("SELECT * FROM visits WHERE user_id=? ORDER BY created DESC LIMIT ?",(user["id"],max(1,min(limit,200)))).fetchall()
+    return [{"id":r["id"],"gh_name":r["gh_name"],"crop":r["crop"],"stage":r["stage"],"env":json.loads(r["env"] or "{}"),"diagnoses":json.loads(r["diagnoses"] or "[]"),"created":r["created"]} for r in rows]
+
+@app.post("/api/cases/submit")
+def submit_cases(items: list[CaseIn], user=Depends(auth)):
+    added=0
+    with db() as con:
+        for item in items:
+            cur=con.execute("""INSERT OR IGNORE INTO case_submissions(user_id,client_uid,crop,stage,diagnosis,note,image,raw_ai,status,created) VALUES(?,?,?,?,?,?,?,?, 'pending', ?)""",(user["id"],item.client_uid,item.crop,item.stage,item.diagnosis,item.note,item.image,json.dumps(item.raw_ai,ensure_ascii=False),time.time()))
+            added += cur.rowcount
+        con.commit()
+    return {"ok":True,"submitted":added,"status":"pending"}
+
+@app.get("/api/admin/cases/pending")
+def pending_cases(user=Depends(admin)):
+    with db() as con:
+        rows=con.execute("""SELECT c.*,u.name AS submitter_name,u.username AS submitter_username FROM case_submissions c JOIN users u ON u.id=c.user_id WHERE c.status='pending' ORDER BY c.created ASC""").fetchall()
+    return [dict(r) for r in rows]
+
+@app.post("/api/admin/cases/{case_id}/review")
+def review_case(case_id: int, review: ReviewIn, user=Depends(admin)):
+    if review.action not in ("approve","reject"): raise HTTPException(400,"عملیات نامعتبر است.")
+    with db() as con:
+        row=con.execute("SELECT * FROM case_submissions WHERE id=?",(case_id,)).fetchone()
+        if not row: raise HTTPException(404,"پرونده پیدا نشد.")
+        if row["status"] != "pending": raise HTTPException(409,"این پرونده قبلاً بررسی شده است.")
+        now=time.time()
+        if review.action == "approve":
+            diagnosis=(review.diagnosis or row["diagnosis"]).strip()
+            if not diagnosis: raise HTTPException(400,"تشخیص نهایی الزامی است.")
+            con.execute("INSERT OR IGNORE INTO dataset(user_id,client_uid,crop,stage,diagnosis,note,image,created,synced) VALUES(?,?,?,?,?,?,?,?,?)",(row["user_id"],f"approved-{case_id}",row["crop"],row["stage"],diagnosis,row["note"],row["image"],now,now))
+            con.execute("UPDATE case_submissions SET status='approved',diagnosis=?,reviewer_id=?,reviewed_at=?,review_note=? WHERE id=?",(diagnosis,user["id"],now,review.note,case_id))
+        else:
+            con.execute("UPDATE case_submissions SET status='rejected',reviewer_id=?,reviewed_at=?,review_note=? WHERE id=?",(user["id"],now,review.note,case_id))
+        con.commit()
+    return {"ok":True,"status":review.action}
+
+@app.post("/api/dataset/sync")
+def blocked_legacy_dataset(items: list[dict], user=Depends(auth)):
+    raise HTTPException(403,"ثبت مستقیم دیتاست غیرفعال است؛ پرونده باید برای تأیید مدیر ارسال شود.")
+
+@app.get("/api/dataset/stats")
+def ds_stats(user=Depends(auth)):
+    with db() as con:
+        total=con.execute("SELECT COUNT(*) n FROM dataset").fetchone()["n"]
+        by_crop=con.execute("SELECT crop,COUNT(*) n FROM dataset GROUP BY crop").fetchall()
+        pending=con.execute("SELECT COUNT(*) n FROM case_submissions WHERE status='pending'").fetchone()["n"] if user["role"]=="admin" else 0
+    return {"total":total,"by_crop":{r["crop"]:r["n"] for r in by_crop},"pending":pending}
+
+@app.get("/api/dataset")
+def approved_dataset(limit: int=100, user=Depends(auth)):
+    with db() as con: rows=con.execute("SELECT id,crop,stage,diagnosis,note,image,created FROM dataset ORDER BY created DESC LIMIT ?",(max(1,min(limit,500)),)).fetchall()
+    return [dict(r) for r in rows]
+
+@app.delete("/api/dataset/{uid}")
+def ds_delete(uid: str, user=Depends(admin)):
+    with db() as con: con.execute("DELETE FROM dataset WHERE client_uid=?",(uid,)); con.commit()
+    return {"ok":True}
+
+@app.get("/healthz")
+def health(): return {"status":"ok","users_db":os.path.exists(DB)}
+
+app.mount("/", StaticFiles(directory=BASE_DIR,html=True),name="root")

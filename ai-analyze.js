@@ -1,0 +1,228 @@
+/* ============================================================
+   اتصال به هوش مصنوعی — تحلیل تصویر + زمینه بازدید
+   پشتیبانی: OpenAI (سازگار با ChatGPT)، Gemini،
+             و هر سرویس سفارشی سازگار با OpenAI (مفید برای ایران)
+   خروجی ساختارمند (JSON) + تأیید کارشناس + ذخیره برچسب
+   ============================================================ */
+
+const AI = {
+  cfg: null,
+
+  load() {
+    try { AI.cfg = JSON.parse(localStorage.getItem("ai_cfg") || "null"); } catch (e) { AI.cfg = null; }
+    if (AI.cfg) AI.renderStatus();
+  },
+  save(cfg) {
+    AI.cfg = cfg;
+    localStorage.setItem("ai_cfg", JSON.stringify(cfg));
+    AI.renderStatus();
+  },
+  usage() { return JSON.parse(localStorage.getItem("ai_usage") || '{"calls":0,"images":0}'); },
+  bumpUsage(nImg) {
+    const u = AI.usage(); u.calls++; u.images += nImg;
+    localStorage.setItem("ai_usage", JSON.stringify(u));
+    AI.renderStatus();
+  },
+
+  /* ---------- پرامپت تخصصی ---------- */
+  buildPrompt() {
+    const e = state.env, c = CROPS[state.crop], st = STAGES[state.stage];
+    const syms = [...state.symptoms].map(s => s.split("|")[1]).join("؛ ") || "علامتی تیک نخورده";
+    return `تو کارشناس گیاه‌پزشکی گلخانه‌ای هستی که فقط با این چهار محصول کار می‌کند: گوجه‌فرنگی، خیار، فلفل، بادمجان.
+
+مشخصات این بازدید:
+- محصول: ${c}
+- مرحله رشد: ${st}
+- دمای روز: ${e.tempDay || "؟"} °C | دمای شب: ${e.tempNight || "؟"} °C
+- رطوبت نسبی: ${e.humidity || "؟"}٪
+- EC: ${e.ec || "؟"} | pH: ${e.ph || "؟"}
+- تهویه: ${({ok:"مطلوب",poor:"ضعیف",none:"ناکافی"})[e.ventilation] || "؟"}
+- علائمی که کارشناس در میدان تیک زده: ${syms}
+
+تصویر(های) پیوسته از بوته/برگ این گلخانه است.
+وظیفه: حداکثر ۳ تشخیص محتمل را به‌تفکیک رتبه‌بندی کن. برای هر تشخیص شواهد دیداری در عکس، اقدام فوری، راه‌حل تغذیه‌ای/اقلیمی، و اگر تشخیص قطعی نیاز به آزمایشگاه دارد هشدار بده. اگر عکس برای تشخیص کافی نیست، صادقانه بگو.
+
+فقط و فقط JSON معتبر برگردان، بدون هیچ متن اضافه، با این ساختار:
+{
+  "sufficient_image": true یا false,
+  "image_notes": "توضیح یک‌جمله‌ای آنچه در عکس می‌بینی",
+  "diagnoses": [
+    {"name": "نام عارضه", "confidence": عدد 0 تا 100,
+     "evidence": "شواهد در عکس", "immediate": "اقدام فوری",
+     "solution": "راه‌حل تغذیه‌ای/اقلیمی", "lab_warning": "هشدار آزمایشگاهی یا خالی"}
+  ],
+  "expert_note": "یک نکته‌ی مهم برای کارشناس"
+}`;
+  },
+
+  /* ---------- فراخوانی سرویس ---------- */
+  async call(images) {
+    if (!AI.cfg || !AI.cfg.key) throw new Error("کلید API تنظیم نشده است.");
+    const prompt = AI.buildPrompt();
+    const detail = AI.cfg.quality === "high" ? "high" : "low";
+    const imgs = images.map(pf => pf.url); // blob/data url
+    const b64List = await Promise.all(imgs.map(AI.toDataURL));
+    const t0 = Date.now();
+
+    let text;
+    if (AI.cfg.provider === "gemini") {
+      text = await AI.callGemini(prompt, b64List, detail);
+    } else {
+      // openai یا custom (هر دو سازگار با OpenAI)
+      text = await AI.callOpenAI(prompt, b64List, detail);
+    }
+    AI.bumpUsage(b64List.length);
+    return { ms: Date.now() - t0, data: AI.parseJSON(text) };
+  },
+
+  async toDataURL(url) {
+    const blob = await fetch(url).then(r => r.blob());
+    return await new Promise(res => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result.split(",")[1]);
+      fr.readAsDataURL(blob);
+    });
+  },
+
+  async callOpenAI(prompt, b64s, detail) {
+    const base = AI.cfg.provider === "custom" ? (AI.cfg.baseUrl || "").replace(/\/+$/, "") : "https://api.openai.com/v1";
+    const model = AI.cfg.model || (AI.cfg.provider === "custom" ? "" : "gpt-4o-mini");
+    const content = [{ type: "text", text: prompt }];
+    b64s.forEach(b => content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${b}`, detail } }));
+    const r = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${AI.cfg.key}` },
+      body: JSON.stringify({ model, messages: [{ role: "user", content }], temperature: 0.2, response_format: { type: "json_object" } }),
+    });
+    if (!r.ok) throw new Error(`خطای سرویس (${r.status}): ${await r.text().then(t => t.slice(0, 200))}`);
+    const j = await r.json();
+    return j.choices[0].message.content;
+  },
+
+  async callGemini(prompt, b64s, detail) {
+    // کلیدهای جدید گوگل (AQ. — auth keys) فقط با هدر x-goog-api-key کار می‌کنند؛
+    // کلیدهای قدیمی AIza با هر دو روش. نام مدل نامشخص → چند مدل به‌ترتیب امتحان می‌شود.
+    const isAuth = AI.cfg.key.startsWith("AQ.");
+    const candidates = (AI.cfg.model ? [AI.cfg.model] : [])
+      .concat(isAuth
+        ? ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        : ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+    const parts = [{ text: prompt }];
+    b64s.forEach(b => parts.push({ inline_data: { mime_type: "image/jpeg", data: b } }));
+    let lastErr = null;
+    for (const model of [...new Set(candidates)]) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const headers = { "Content-Type": "application/json" };
+      if (isAuth) headers["x-goog-api-key"] = AI.cfg.key;
+      else url += `?key=${encodeURIComponent(AI.cfg.key)}`;
+      let r = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        return j.candidates[0].content.parts[0].text;
+      }
+      const body = await r.text().then(t => t.slice(0, 150));
+      lastErr = new Error(`خطای سرویس (${r.status}) با مدل ${model}: ${body}`);
+      if (r.status === 503) {
+        // 503 = سرور گوگل موقتاً شلوغ/در دسترس نیست؛ دو بار با فاصله تلاش کن، بعد مدل بعدی
+        for (let retry = 0; retry < 2 && r.status === 503; retry++) {
+          await new Promise(res => setTimeout(res, 2500 * (retry + 1)));
+          const r2 = await fetch(url, {
+            method: "POST", headers,
+            body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } }),
+          });
+          if (r2.ok) { const j2 = await r2.json(); return j2.candidates[0].content.parts[0].text; }
+          r = r2;
+        }
+        continue;  // مدل بعدی
+      }
+      if (r.status === 429) continue;  // سهمیه این مدل پر شده → مدل بعدی (سهمیه‌ی مدل‌های lite جدا است)
+      if (r.status !== 404 && r.status !== 401) throw lastErr;  // بقیه خطاها واقعی‌اند
+    }
+    if (lastErr && lastErr.message.includes("429")) {
+      throw new Error("سهمیه‌ی رایگان امروز تمام شده است. فردا دوباره امتحان کنید (سهمیه‌ی رایگان روزانه‌ی گوگل به‌طور خودکار بازنشانی می‌شود)، یا در Google AI Studio طرح پرداختی را فعال کنید.");
+    }
+    throw lastErr || new Error("هیچ مدل پاسخ نداد.");
+  },
+
+  parseJSON(text) {
+    try { return JSON.parse(text); }
+    catch (e) {
+      const m = text.match(/\{[\s\S]*\}/);
+      if (m) return JSON.parse(m[0]);
+      throw new Error("پاسخ سرویس JSON نبود.");
+    }
+  },
+
+  /* ---------- رابط نتیجه + تأیید کارشناس ---------- */
+  render(result) {
+    const el = $("aiResult");
+    const d = result.data;
+    const cards = (d.diagnoses || []).map((dg, i) => `
+      <div class="ai-diag">
+        <div class="result-head">
+          <h4>${i === 0 ? "🤖 " : ""}${dg.name}</h4>
+          <span class="conf">${fa(dg.confidence || 0)}٪</span>
+        </div>
+        <div class="bar"><div class="bar-fill" style="width:${Math.min(100, dg.confidence || 0)}%"></div></div>
+        ${dg.evidence ? `<p><strong>شواهد:</strong> ${dg.evidence}</p>` : ""}
+        ${dg.immediate ? `<p><strong>فوری:</strong> ${dg.immediate}</p>` : ""}
+        ${dg.solution ? `<p><strong>راه‌حل:</strong> ${dg.solution}</p>` : ""}
+        ${dg.lab_warning ? `<p><strong class="rk-warn">آزمایشگاه:</strong> ${dg.lab_warning}</p>` : ""}
+        <button class="btn ghost small ai-confirm" data-i="${i}">تأیید و افزودن به تشخیص‌های من</button>
+      </div>`).join("");
+    el.innerHTML = `
+      <div class="ai-meta">${d.sufficient_image === false ? "⚠️ عکس برای تشخیص قطعی کافی نیست. " : ""}تحلیل در ${fa(Math.round(result.ms / 100) / 10)} ثانیه — نسخه‌ی هوش مصنوعی، تصمیم نهایی با کارشناس.</div>
+      ${d.image_notes ? `<p class="hint">👁 ${d.image_notes}</p>` : ""}
+      ${cards || `<p class="hint">تشخیصی ارائه نشد.</p>`}
+      ${d.expert_note ? `<p class="hint"><strong>نکته:</strong> ${d.expert_note}</p>` : ""}`;
+    el.querySelectorAll(".ai-confirm").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const dg = d.diagnoses[+btn.dataset.i];
+        AI.confirmExpert(dg);
+        btn.textContent = "✓ تأیید شد و ثبت گردید";
+        btn.disabled = true;
+      });
+    });
+  },
+
+  confirmExpert(dg) {
+    // ۱) افزودن علامت شاخص نزدیک‌ترین عارضه‌ی پایگاه دانش (اگر بود)
+    const match = KB_ALL.find(x => dg.name && (x.name.includes(dg.name) || dg.name.includes(x.name.split("(")[0].trim())));
+    if (match && match.crops.includes(state.crop)) {
+      const firstSym = Object.keys(match.symptoms)[0];
+      state.symptoms.add(match.id + "|" + firstSym);
+      const cb = document.querySelector(`.sym input[data-dis="${match.id}"][value="${CSS.escape(firstSym)}"]`);
+      if (cb) cb.checked = true;
+    }
+    // ۲) ذخیره برچسب برای دیتاست فاز ۲ (عکس + تشخیص تأییدشده‌ی کارشناس)
+    const labels = JSON.parse(localStorage.getItem("ai_labels") || "[]");
+    labels.push({
+      ts: new Date().toISOString(),
+      crop: state.crop, stage: state.stage, env: state.env,
+      image_count: PHOTO.files.length,
+      ai_diagnosis: dg.name,
+      confirmed_by: "کارشناس",
+    });
+    localStorage.setItem("ai_labels", JSON.stringify(labels));
+  },
+
+  renderStatus() {
+    const el = $("aiStatus");
+    if (!el) return;
+    const u = AI.usage();
+    if (!AI.cfg || !AI.cfg.key) {
+      el.textContent = "هوش مصنوعی غیرفعال است — کلید API را در ⚙ تنظیمات وارد کنید.";
+      el.className = "hint off";
+    } else {
+      const p = { openai: "ChatGPT (OpenAI)", gemini: "Gemini", custom: "سرویس سفارشی" }[AI.cfg.provider];
+      el.textContent = `فعال: ${p} · کیفیت ${AI.cfg.quality === "high" ? "دقیق" : "اقتصادی"} · تاکنون ${fa(u.calls)} تحلیل (${fa(u.images)} عکس)`;
+      el.className = "hint on";
+    }
+    const btn = $("aiAnalyzeBtn");
+    if (btn) btn.disabled = !(AI.cfg && AI.cfg.key) || !PHOTO.files.length;
+  },
+};

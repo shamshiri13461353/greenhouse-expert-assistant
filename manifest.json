@@ -1,0 +1,10 @@
+{
+  "name": "دستیار کارشناس گلخانه",
+  "short_name": "دستیار کارشناس",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6faf7",
+  "theme_color": "#1e5738",
+  "lang": "fa",
+  "dir": "rtl"
+}
