@@ -210,6 +210,13 @@ async def ai_analyze(req: AIAnalyzeIn, user=Depends(auth)):
         raise HTTPException(503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.")
     if req.detail not in ("low", "high"):
         raise HTTPException(400, "کیفیت تصویر نامعتبر است.")
+    for image in req.images:
+        if len(image) > 5_500_000 or not image:
+            raise HTTPException(413, "حجم یا قالب تصویر نامعتبر است.")
+        try:
+            base64.b64decode(image, validate=True)
+        except (ValueError, base64.binascii.Error):
+            raise HTTPException(400, "قالب داده تصویر معتبر نیست.")
     call_limit = max(1, min(int(os.getenv("DK_AI_MAX_CALLS_PER_HOUR", "20")), 1000))
     image_limit = max(1, min(int(os.getenv("DK_AI_MAX_IMAGES_PER_HOUR", "60")), 3000))
     now = time.time()
@@ -229,13 +236,6 @@ async def ai_analyze(req: AIAnalyzeIn, user=Depends(auth)):
             con.commit()
     if over_limit:
         raise HTTPException(429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.")
-    for image in req.images:
-        if len(image) > 5_500_000 or not image:
-            raise HTTPException(413, "حجم یا قالب تصویر نامعتبر است.")
-        try:
-            base64.b64decode(image, validate=True)
-        except (ValueError, base64.binascii.Error):
-            raise HTTPException(400, "قالب داده تصویر معتبر نیست.")
     provider, model = cfg["provider"], cfg["model"]
     if provider == "gemini":
         model = model or "gemini-2.5-flash"
