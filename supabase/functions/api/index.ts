@@ -161,7 +161,7 @@ async function handle(req: Request) {
       payload = { contents: [{ parts: [{ text: prompt }, ...images.map((data: string) => ({ inline_data: { mime_type: "image/jpeg", data } }))] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } };
     } else {
       model = modelEnv || "gpt-4o-mini";
-      const base = provider === "openai" ? "https://api.openai.com/v1" : (Deno.env.get("DK_AI_BASE_URL") || "").replace(/\\/$/, "");
+      const base = provider === "openai" ? "https://api.openai.com/v1" : (Deno.env.get("DK_AI_BASE_URL") || "").replace(/\/$/, "");
       if (provider === "custom") {
         let parsed: URL;
         try { parsed = new URL(base); } catch { return err(req, 503, "آدرس سرویس سفارشی معتبر نیست."); }
