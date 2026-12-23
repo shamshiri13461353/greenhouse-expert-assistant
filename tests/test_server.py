@@ -413,3 +413,22 @@ def test_ai_provider_response_body_is_size_limited(monkeypatch):
         server._ai_http_post("https://provider.example/v1/chat/completions", {}, {})
     assert exc.value.status_code == 502
 
+
+def test_admin_bootstrap_rotates_existing_admin_password(monkeypatch, app_client):
+    monkeypatch.setenv("DK_ADMIN_USERNAME", "initial-admin")
+    monkeypatch.setenv("DK_ADMIN_PASSWORD", "first-secure-password")
+    server.setup_admin()
+    monkeypatch.setenv("DK_ADMIN_PASSWORD", "second-secure-password")
+    server.setup_admin()
+
+    new_login = app_client.post(
+        "/api/login",
+        json={"username": "initial-admin", "password": "second-secure-password"},
+    )
+    old_login = app_client.post(
+        "/api/login",
+        json={"username": "initial-admin", "password": "first-secure-password"},
+    )
+    assert new_login.status_code == 200
+    assert old_login.status_code == 401
+
