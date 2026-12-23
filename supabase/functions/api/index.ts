@@ -1,0 +1,228 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const url = Deno.env.get("SUPABASE_URL")!;
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Content-Type": "application/json; charset=utf-8",
+};
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
+const err = (status: number, detail: string) => json({ detail }, status);
+const now = () => Date.now() / 1000;
+const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+const unhex = (s: string) => new Uint8Array((s.match(/.{2}/g) || []).map(x => parseInt(x, 16)));
+const sha = async (s: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+async function pwHash(pw: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, key, 256));
+  return `pbkdf2$310000$${hex(salt)}$${hex(bits)}`;
+}
+async function verifyPw(pw: string, stored: string) {
+  if (stored.startsWith("pbkdf2$")) {
+    try {
+      const [, rounds, salt, digest] = stored.split("$");
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(salt), iterations: Number(rounds) }, key, 256));
+      return hex(bits) === digest;
+    } catch { return false; }
+  }
+  return (await sha("dk-salt-" + pw)) === stored;
+}
+function bodyLimit(req: Request) {
+  const n = Number(req.headers.get("content-length") || 0);
+  return !Number.isFinite(n) || n < 0 || n > 20_000_000;
+}
+async function readJson(req: Request) {
+  try { return await req.json(); } catch { throw new Error("درخواست JSON معتبر نیست."); }
+}
+async function auth(req: Request, admin = false) {
+  const raw = req.headers.get("authorization") || "";
+  const token = raw.toLowerCase().startsWith("bearer ") ? raw.slice(7).trim() : "";
+  if (!token) throw Object.assign(new Error("توکن نامعتبر یا منقضی است — دوباره وارد شوید."), { status: 401 });
+  const tokenHash = await sha(token);
+  const { data: session } = await db.from("app_sessions").select("user_id,expires_at,revoked_at").eq("token_hash", tokenHash).maybeSingle();
+  if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now()) throw Object.assign(new Error("توکن نامعتبر یا منقضی است — دوباره وارد شوید."), { status: 401 });
+  const { data: user } = await db.from("app_users").select("id,username,display_name,role").eq("id", session.user_id).maybeSingle();
+  if (!user) throw Object.assign(new Error("حساب کاربری پیدا نشد."), { status: 401 });
+  if (admin && user.role !== "admin") throw Object.assign(new Error("این بخش فقط برای مدیر سامانه قابل دسترسی است."), { status: 403 });
+  return user;
+}
+const ts = (v: string | null | undefined) => v ? new Date(v).getTime() / 1000 : now();
+function pathOf(req: Request) {
+  const p = new URL(req.url).pathname;
+  const i = p.indexOf("/api");
+  return i >= 0 ? p.slice(i) : p;
+}
+async function handle(req: Request) {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (bodyLimit(req)) return err(413, "حجم درخواست از سقف مجاز بیشتر است.");
+  const path = pathOf(req), method = req.method;
+  if (method === "GET" && path === "/api/healthz") return json({ status: "ok", database: "supabase" });
+  if (method === "POST" && path === "/api/register") {
+    const b = await readJson(req);
+    const username = String(b.username || "").trim(), password = String(b.password || "");
+    if (username.length < 3 || username.length > 80 || password.length < 8 || password.length > 200) return err(400, "نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.");
+    const { data: exists } = await db.from("app_users").select("id").eq("username", username).maybeSingle();
+    if (exists) return err(409, "این نام کاربری قبلاً ثبت شده است.");
+    const { error } = await db.from("app_users").insert({ username, password_hash: await pwHash(password), display_name: String(b.name || username), role: "expert" });
+    if (error) return err(500, "ثبت حساب کاربری انجام نشد.");
+    return json({ ok: true, role: "expert", message: "حساب کارشناس ایجاد شد." });
+  }
+  if (method === "POST" && path === "/api/login") {
+    const b = await readJson(req), username = String(b.username || "").trim(), password = String(b.password || "");
+    const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "unknown";
+    const identity = await sha(username.toLocaleLowerCase() + "|" + ip);
+    const { data: attempt } = await db.from("login_attempts").select("*").eq("identity_hash", identity).maybeSingle();
+    if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now()) return err(429, "تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.");
+    let current = attempt;
+    if (current && now() - ts(current.window_start) > 900) {
+      await db.from("login_attempts").delete().eq("identity_hash", identity); current = null;
+    }
+    const { data: user } = await db.from("app_users").select("*").eq("username", username).maybeSingle();
+    if (!user || !(await verifyPw(password, user.password_hash))) {
+      const count = (current?.attempts || 0) + 1;
+      await db.from("login_attempts").upsert({ identity_hash: identity, attempts: count, window_start: current?.window_start || new Date().toISOString(), locked_until: count >= 10 ? new Date(Date.now() + 900000).toISOString() : new Date(0).toISOString() });
+      return err(401, "نام کاربری یا گذرواژه اشتباه است.");
+    }
+    await db.from("login_attempts").delete().eq("identity_hash", identity);
+    const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const expires = new Date(Date.now() + 30 * 86400000).toISOString();
+    await db.from("app_sessions").insert({ token_hash: await sha(token), user_id: user.id, expires_at: expires });
+    return json({ token, name: user.display_name, role: user.role, expires_at: ts(expires) });
+  }
+  if (method === "POST" && path === "/api/logout") {
+    const user = await auth(req);
+    const token = (req.headers.get("authorization") || "").slice(7).trim();
+    await db.from("app_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", await sha(token)).eq("user_id", user.id).is("revoked_at", null);
+    return json({ ok: true });
+  }
+  if (path === "/api/ai/status" && method === "GET") {
+    await auth(req);
+    const provider = Deno.env.get("DK_AI_PROVIDER") || "";
+    const key = Deno.env.get("DK_AI_API_KEY") || "";
+    return json({ configured: ["gemini", "openai", "custom"].includes(provider) && !!key, provider: key ? provider : null, model: Deno.env.get("DK_AI_MODEL") || null });
+  }
+  if (path === "/api/ai/analyze" && method === "POST") {
+    const user = await auth(req);
+    const b = await readJson(req), prompt = String(b.prompt || ""), images = b.images || [], detail = b.detail || "low";
+    if (prompt.length < 30 || prompt.length > 20000 || !Array.isArray(images) || images.length < 1 || images.length > 3 || !["low", "high"].includes(detail)) return err(400, "اطلاعات تحلیل نامعتبر است.");
+    if (images.some((x: unknown) => typeof x !== "string" || !x || x.length > 5500000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(x))) return err(413, "حجم یا قالب تصویر نامعتبر است.");
+    const provider = Deno.env.get("DK_AI_PROVIDER") || "", key = Deno.env.get("DK_AI_API_KEY") || "", modelEnv = Deno.env.get("DK_AI_MODEL") || "";
+    if (!key || !["gemini", "openai", "custom"].includes(provider)) return err(503, "سرویس هوش مصنوعی روی سرور پیکربندی نشده است.");
+    const { data: usage } = await db.from("ai_usage_limits").select("*").eq("user_id", user.id).maybeSingle();
+    const windowStart = usage?.window_start && now() - ts(usage.window_start) < 3600 ? usage.window_start : new Date().toISOString();
+    const calls = windowStart === usage?.window_start ? usage.calls : 0, pics = windowStart === usage?.window_start ? usage.images : 0;
+    if (calls >= 20 || pics + images.length > 60) return err(429, "سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.");
+    await db.from("ai_usage_limits").upsert({ user_id: user.id, window_start: windowStart, calls: calls + 1, images: pics + images.length });
+    let endpoint: string, headers: Record<string,string>, payload: unknown, model: string;
+    if (provider === "gemini") {
+      model = modelEnv || "gemini-2.5-flash";
+      endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      headers = { "Content-Type": "application/json", "x-goog-api-key": key };
+      payload = { contents: [{ parts: [{ text: prompt }, ...images.map((data: string) => ({ inline_data: { mime_type: "image/jpeg", data } }))] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } };
+    } else {
+      model = modelEnv || "gpt-4o-mini";
+      const base = provider === "openai" ? "https://api.openai.com/v1" : (Deno.env.get("DK_AI_BASE_URL") || "").replace(/\/$/, "");
+      if (!base.startsWith("https://")) return err(503, "آدرس سرویس سفارشی معتبر نیست.");
+      endpoint = base + "/chat/completions"; headers = { "Content-Type": "application/json", Authorization: "Bearer " + key };
+      payload = { model, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.map((data: string) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + data, detail } }))] }], temperature: 0.2, response_format: { type: "json_object" } };
+    }
+    const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(90000) });
+    if (!response.ok) return err(502, `سرویس هوش مصنوعی پاسخ خطا داد (${response.status}).`);
+    const result = await response.json();
+    const output = provider === "gemini" ? result?.candidates?.[0]?.content?.parts?.[0]?.text : result?.choices?.[0]?.message?.content;
+    if (!output) return err(502, "پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.");
+    return json({ text: output, provider, model });
+  }
+  if (method === "POST" && path === "/api/visits/sync") {
+    const user = await auth(req), rows = await readJson(req);
+    if (!Array.isArray(rows) || rows.length > 300) return err(400, "فهرست بازدیدها نامعتبر است.");
+    let added = 0, updated = 0;
+    for (const v of rows) {
+      const { data: old } = await db.from("visits").select("id").eq("user_id", user.id).eq("client_uid", v.client_uid).maybeSingle();
+      const record = { user_id: user.id, client_uid: v.client_uid, gh_name: v.gh_name || "", crop: v.crop, stage: v.stage || "", env: v.env || {}, symptoms: v.symptoms || [], diagnoses: v.diagnoses || [], ai_labels: v.ai_labels || [], synced_at: new Date().toISOString() };
+      const result = old ? await db.from("visits").update(record).eq("id", old.id) : await db.from("visits").insert(record);
+      if (result.error) return err(500, "ذخیره بازدید انجام نشد.");
+      old ? updated++ : added++;
+    }
+    return json({ ok: true, added, updated });
+  }
+  if (method === "GET" && path === "/api/visits") {
+    const user = await auth(req), limit = Math.max(1, Math.min(Number(new URL(req.url).searchParams.get("limit") || 50), 200));
+    const { data, error } = await db.from("visits").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(limit);
+    if (error) return err(500, "دریافت بازدیدها انجام نشد.");
+    return json((data || []).map(v => ({ id: v.id, gh_name: v.gh_name, crop: v.crop, stage: v.stage, env: v.env, diagnoses: v.diagnoses, created: ts(v.created_at) })));
+  }
+  if (method === "POST" && path === "/api/cases/submit") {
+    const user = await auth(req), rows = await readJson(req);
+    if (!Array.isArray(rows) || rows.length > 20) return err(400, "فهرست پرونده‌ها نامعتبر است.");
+    let submitted = 0;
+    for (const v of rows) {
+      if (!v.client_uid || !v.crop || !v.diagnosis || typeof v.image !== "string" || v.image.length > 6000000) return err(400, "اطلاعات پرونده نامعتبر است.");
+      const { error } = await db.from("case_submissions").upsert({ user_id: user.id, client_uid: v.client_uid, crop: v.crop, stage: v.stage || "", diagnosis: v.diagnosis, note: v.note || "", image: v.image, raw_ai: v.raw_ai || {}, status: "pending" }, { onConflict: "user_id,client_uid", ignoreDuplicates: true });
+      if (!error) submitted++;
+    }
+    return json({ ok: true, submitted, status: "pending" });
+  }
+  if (method === "GET" && path === "/api/admin/cases/pending") {
+    await auth(req, true);
+    const { data, error } = await db.from("case_submissions").select("*,app_users!case_submissions_user_id_fkey(display_name,username)").eq("status", "pending").order("created_at");
+    if (error) return err(500, "دریافت پرونده‌ها انجام نشد.");
+    return json((data || []).map(c => ({ ...c, created: ts(c.created_at), submitter_name: c.app_users?.display_name, submitter_username: c.app_users?.username })));
+  }
+  const review = path.match(/^\/api\/admin\/cases\/(\d+)\/review$/);
+  if (method === "POST" && review) {
+    const user = await auth(req, true), id = Number(review[1]), b = await readJson(req);
+    if (!["approve", "reject"].includes(b.action)) return err(400, "عملیات نامعتبر است.");
+    const { data: row } = await db.from("case_submissions").select("*").eq("id", id).eq("status", "pending").maybeSingle();
+    if (!row) return err(409, "پرونده پیدا نشد یا قبلاً بررسی شده است.");
+    if (b.action === "approve") {
+      const diagnosis = String(b.diagnosis || row.diagnosis).trim();
+      if (!diagnosis) return err(400, "تشخیص نهایی الزامی است.");
+      const { error: insertError } = await db.from("dataset").insert({ user_id: row.user_id, client_uid: "approved-" + id, crop: row.crop, stage: row.stage, diagnosis, note: row.note, image: row.image, raw_ai: row.raw_ai || {} });
+      if (insertError) return err(500, "افزودن به دیتاست مرکزی انجام نشد.");
+      const { data: updated } = await db.from("case_submissions").update({ status: "approved", diagnosis, reviewer_id: user.id, reviewed_at: new Date().toISOString(), review_note: b.note || "" }).eq("id", id).eq("status", "pending").select("id");
+      if (!updated?.length) { await db.from("dataset").delete().eq("client_uid", "approved-" + id); return err(409, "وضعیت پرونده هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید."); }
+    } else {
+      const { data: updated } = await db.from("case_submissions").update({ status: "rejected", reviewer_id: user.id, reviewed_at: new Date().toISOString(), review_note: b.note || "" }).eq("id", id).eq("status", "pending").select("id");
+      if (!updated?.length) return err(409, "وضعیت پرونده هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید.");
+    }
+    return json({ ok: true, status: b.action });
+  }
+  if (method === "POST" && path === "/api/dataset/sync") return err(403, "ثبت مستقیم دیتاست غیرفعال است؛ پرونده باید برای تأیید مدیر ارسال شود.");
+  if (method === "GET" && path === "/api/dataset/stats") {
+    const user = await auth(req);
+    const { count } = await db.from("dataset").select("*", { count: "exact", head: true });
+    const { data } = await db.from("dataset").select("crop");
+    const by_crop: Record<string, number> = {};
+    for (const x of data || []) by_crop[x.crop] = (by_crop[x.crop] || 0) + 1;
+    const { count: pending } = user.role === "admin" ? await db.from("case_submissions").select("*", { count: "exact", head: true }).eq("status", "pending") : { count: 0 };
+    return json({ total: count || 0, by_crop, pending: pending || 0 });
+  }
+  if (method === "GET" && path === "/api/dataset") {
+    await auth(req);
+    const limit = Math.max(1, Math.min(Number(new URL(req.url).searchParams.get("limit") || 100), 500));
+    const { data, error } = await db.from("dataset").select("id,crop,stage,diagnosis,note,image,raw_ai,created_at").order("created_at", { ascending: false }).limit(limit);
+    if (error) return err(500, "دریافت دیتاست انجام نشد.");
+    return json((data || []).map(x => ({ ...x, created: ts(x.created_at) })));
+  }
+  const del = path.match(/^\/api\/dataset\/(.+)$/);
+  if (method === "DELETE" && del) {
+    await auth(req, true);
+    const { error } = await db.from("dataset").delete().eq("client_uid", decodeURIComponent(del[1]));
+    if (error) return err(500, "حذف رکورد انجام نشد.");
+    return json({ ok: true });
+  }
+  return err(404, "مسیر درخواست پیدا نشد.");
+}
+Deno.serve(async (req: Request) => {
+  try { return await handle(req); }
+  catch (e) {
+    const status = (e as {status?: number}).status || 500;
+    return err(status, status === 500 ? "خطای داخلی سرور رخ داد." : (e as Error).message);
+  }
+});
