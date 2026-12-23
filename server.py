@@ -14,7 +14,6 @@ DB = os.path.join(BASE_DIR, "server.db")
 app = FastAPI(title="Dastyar Karshenas Backend")
 CORS_ORIGINS = [x.strip() for x in os.getenv("DK_CORS_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
-app.add_middleware(RequestSizeLimitMiddleware)
 
 MAX_REQUEST_BODY_BYTES = max(1_000_000, min(int(os.getenv("DK_MAX_REQUEST_BODY_BYTES", "20000000")), 100_000_000))
 
@@ -81,6 +80,9 @@ class RequestSizeLimitMiddleware:
         })
         await send({"type": "http.response.body", "body": body})
 
+
+
+app.add_middleware(RequestSizeLimitMiddleware)
 
 
 def db():
