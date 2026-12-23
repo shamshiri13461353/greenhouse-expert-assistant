@@ -110,6 +110,34 @@ function pathOf(req: Request) {
   const marker = "/functions/v1/api";
   return p.startsWith(marker) ? (p.slice(marker.length) || "/") : p;
 }
+const MAX_AI_PROVIDER_RESPONSE_BYTES = 2_000_000;
+
+async function readProviderJson(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw Object.assign(new Error("پاسخ سرویس هوش مصنوعی خالی است."), { status: 502 });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_AI_PROVIDER_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw Object.assign(new Error("پاسخ سرویس هوش مصنوعی بیش از حد مجاز است."), { status: 502 });
+      }
+      chunks.push(value);
+    }
+    const body = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch (error) {
+    if ((error as {status?: number}).status === 502) throw error;
+    throw Object.assign(new Error("پاسخ سرویس هوش مصنوعی ساختار JSON معتبر ندارد."), { status: 502 });
+  }
+}
+
 async function handle(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsFor(req) });
   if (bodyLimit(req)) return err(req,413, "حجم درخواست از سقف مجاز بیشتر است.");
@@ -210,7 +238,7 @@ async function handle(req: Request) {
     }
     const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), redirect: "error", signal: AbortSignal.timeout(90000) });
     if (!response.ok) return err(req, 502, `سرویس هوش مصنوعی پاسخ خطا داد (${response.status}).`);
-    const result = await response.json();
+    const result = await readProviderJson(response);
     const output = provider === "gemini" ? result?.candidates?.[0]?.content?.parts?.[0]?.text : result?.choices?.[0]?.message?.content;
     if (!output) return err(req, 502, "پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.");
     return json(req, { text: output, provider, model });
