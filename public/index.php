@@ -2,6 +2,12 @@
 declare(strict_types=1);
 
 // Public dispatcher only. Backend code and secrets remain outside public_html.
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if ($requestPath === '/' && is_file(__DIR__ . '/index.html')) {
+    header('Content-Type: text/html; charset=utf-8');
+    readfile(__DIR__ . '/index.html');
+    exit;
+}
 $privateDir = getenv('DK_PRIVATE_APP_DIR');
 if (!$privateDir) {
     // /home/ACCOUNT/public_html/SUBDOMAIN -> /home/ACCOUNT/assistant-expert
