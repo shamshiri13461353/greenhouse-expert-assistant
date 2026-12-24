@@ -146,10 +146,24 @@ const AI = {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
       body: JSON.stringify({ prompt, images: b64List, detail }),
     });
-    const response = await r.json();
+    const response = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(response.detail || `خطای سرور (${r.status})`);
+
+    // Accept the documented PHP proxy response and common provider response
+    // shapes, so a frontend/backend version mismatch produces a useful error.
+    const output = typeof response.text === "string" ? response.text
+      : typeof response.output_text === "string" ? response.output_text
+      : typeof response.output === "string" ? response.output
+      : typeof response.content === "string" ? response.content
+      : response.candidates?.[0]?.content?.parts?.find(part => typeof part.text === "string")?.text
+      ?? response.choices?.[0]?.message?.content;
+    if (typeof output !== "string" || !output.trim()) {
+      const fields = Object.keys(response || {}).join("، ") || "هیچ‌کدام";
+      throw new Error(`سرور پاسخ متنی تحلیل را برنگرداند (فیلدهای پاسخ: ${fields}). احتمالاً فایل‌های رابط و API روی هاست هم‌نسخه نیستند.`);
+    }
+    const data = AI.parseJSON(output);
     AI.bumpUsage(b64List.length);
-    return { ms: Date.now() - t0, data: AI.parseJSON(response.text), provider: response.provider || status.provider, model: response.model || status.model || "" };
+    return { ms: Date.now() - t0, data, provider: response.provider || status.provider, model: response.model || status.model || "" };
   },
 
   async toDataURL(url) {
@@ -183,11 +197,14 @@ const AI = {
 
 
   parseJSON(text) {
+    if (typeof text !== "string" || !text.trim()) {
+      throw new Error("متن قابل‌خواندن از سرویس هوش مصنوعی دریافت نشد.");
+    }
     try { return JSON.parse(text); }
     catch (e) {
-      const m = text.match(/\{[\s\S]*\}/);
+      const m = text.match(/\\{[\\s\\S]*\\}/);
       if (m) return JSON.parse(m[0]);
-      throw new Error("پاسخ سرویس JSON نبود.");
+      throw new Error("پاسخ سرویس هوش مصنوعی JSON معتبر نبود.");
     }
   },
 
@@ -222,8 +239,10 @@ const AI = {
         btn.disabled = true;
         btn.textContent = "در حال ثبت...";
         try {
-          await AI.confirmExpert(dg);
-          btn.textContent = "✓ انتخاب شد؛ پرونده در صف ارسال برای مدیر است";
+          const saved = await AI.confirmExpert(dg);
+          btn.textContent = saved.synced
+            ? "✓ پرونده برای بررسی مدیر ارسال شد"
+            : "✓ در صف محلی؛ با اتصال اینترنت همگام‌سازی خواهد شد";
         } catch (err) {
           btn.disabled = false;
           btn.textContent = "انتخاب این تشخیص";
@@ -234,7 +253,7 @@ const AI = {
   },
 
   async confirmExpert(dg) {
-    // انتخاب کارشناس باید صریح باشد؛ فقط پس از آن تصویر و تحلیل وارد صف پرونده می‌شوند.
+    // Save only after the expert explicitly confirms a diagnosis.
     const name = String(dg.name || "").trim();
     if (!name) throw new Error("نام تشخیص در پاسخ هوش مصنوعی خالی است.");
     if (!PHOTO.files.length) throw new Error("تصویر بازدید در دسترس نیست؛ لطفاً دوباره عکس را انتخاب کنید.");
@@ -271,8 +290,9 @@ const AI = {
       model: AI.currentResult?.model || AI.serverStatus?.model || "",
       additional_images: imageDataUrls.slice(1),
     };
+    const clientUid = "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
     SYNC.addCase({
-      client_uid: "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+      client_uid: clientUid,
       crop: state.crop,
       stage: state.stage || "",
       diagnosis: name,
@@ -280,6 +300,15 @@ const AI = {
       image: imageDataUrls[0],
       raw_ai: rawAI,
     });
+
+    // Try immediate server submission after confirmation; preserve local queue on failure.
+    let synced = false;
+    try {
+      await SYNC.push();
+      synced = !SYNC.queue().cases.some(x => x.client_uid === clientUid);
+    } catch (err) {
+      console.warn("Confirmed case remains queued for sync:", err?.message || err);
+    }
 
     state.aiConfirmed = state.aiConfirmed.filter(x => x.dis.name.trim().toLowerCase() !== name.toLowerCase());
     state.aiConfirmed.push(item);
@@ -290,11 +319,11 @@ const AI = {
       image_count: PHOTO.files.length,
       ai_diagnosis: name,
       confirmed_by: "کارشناس",
-      sync_status: "pending",
+      sync_status: synced ? "submitted" : "pending",
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
+    return { synced };
   },
-
   renderStatus() {
     const el = $("aiStatus");
     if (!el) return;

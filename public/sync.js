@@ -6,7 +6,7 @@
 
 const SYNC = {
   KEY: "sync_queue",
-  srvCfg: () => localStorage.getItem("srv_url") || (["localhost","127.0.0.1"].includes(window.location.hostname) ? window.location.origin : ""),  // Pages is static; never assume it hosts the API
+  srvCfg: () => (localStorage.getItem("srv_url") || window.location.origin).replace(/\/+$/, ""),  // cPanel deployment serves frontend and PHP API from the same origin
   token: () => localStorage.getItem("srv_token") || "",
   user: () => localStorage.getItem("srv_user") || "",
 

@@ -1,14 +1,11 @@
-name: Build cPanel deployment package
+name: Build PHP + MariaDB cPanel package
 
 on:
   push:
-    branches: ["audit/**"]
+    branches: ["port/**"]
     paths:
-      - "server.py"
-      - "passenger_wsgi.py"
-      - "requirements.txt"
+      - "backend-php/**"
       - "public/**"
-      - "DEPLOYMENT.md"
       - ".github/workflows/build-cpanel-package.yml"
   workflow_dispatch:
 
@@ -20,17 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble cPanel application root
+      - name: Assemble split private and public package
         run: |
-          mkdir -p dist/cpanel
-          cp server.py passenger_wsgi.py requirements.txt dist/cpanel/
-          cp -R public dist/cpanel/public
-          cp DEPLOYMENT.md dist/cpanel/
+          mkdir -p dist/cpanel/private dist/cpanel/public
+          cp backend-php/api.php backend-php/config.example.php dist/cpanel/private/
+          cp -R public/. dist/cpanel/public/
+          cp backend-php/README.md dist/cpanel/README-INSTALL.txt
           cd dist/cpanel
-          zip -r ../greenhouse-expert-assistant-cpanel.zip .
+          zip -r ../greenhouse-expert-assistant-php-mariadb.zip .
       - uses: actions/upload-artifact@v4
         with:
-          name: greenhouse-expert-assistant-cpanel
-          path: dist/greenhouse-expert-assistant-cpanel.zip
+          name: greenhouse-expert-assistant-php-mariadb
+          path: dist/greenhouse-expert-assistant-php-mariadb.zip
           if-no-files-found: error
           retention-days: 14
