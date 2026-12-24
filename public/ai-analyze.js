@@ -236,7 +236,7 @@ const AI = {
   },
 
   async confirmExpert(dg) {
-    // انتخاب کارشناس باید صریح باشد؛ فقط پس از آن تصویر و تحلیل وارد صف پرونده می‌شوند.
+    // Save only after the expert explicitly confirms a diagnosis.
     const name = String(dg.name || "").trim();
     if (!name) throw new Error("نام تشخیص در پاسخ هوش مصنوعی خالی است.");
     if (!PHOTO.files.length) throw new Error("تصویر بازدید در دسترس نیست؛ لطفاً دوباره عکس را انتخاب کنید.");
@@ -270,7 +270,10 @@ const AI = {
       analysis: AI.currentResult?.data || {},
       selected_diagnosis: dg,
       provider: AI.currentResult?.provider || AI.serverStatus?.provider || "",
-      model: AI.currentResult?    const clientUid = "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
+      model: AI.currentResult?.model || AI.serverStatus?.model || "",
+      additional_images: imageDataUrls.slice(1),
+    };
+    const clientUid = "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
     SYNC.addCase({
       client_uid: clientUid,
       crop: state.crop,
@@ -281,12 +284,14 @@ const AI = {
       raw_ai: rawAI,
     });
 
-    // Persist immediately after explicit expert confirmation when online.
-    // If offline or temporarily unavailable, keep the case in the local queue.
-    try { await SYNC.push(); } catch (err) {
+    // Try immediate server submission after confirmation; preserve local queue on failure.
+    let synced = false;
+    try {
+      await SYNC.push();
+      synced = !SYNC.queue().cases.some(x => x.client_uid === clientUid);
+    } catch (err) {
       console.warn("Confirmed case remains queued for sync:", err?.message || err);
     }
-    const synced = !SYNC.queue().cases.some(x => x.client_uid === clientUid);
 
     state.aiConfirmed = state.aiConfirmed.filter(x => x.dis.name.trim().toLowerCase() !== name.toLowerCase());
     state.aiConfirmed.push(item);
@@ -300,11 +305,8 @@ const AI = {
       sync_status: synced ? "submitted" : "pending",
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
-    return { synced };s: "pending",
-    });
-    localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
+    return { synced };
   },
-
   renderStatus() {
     const el = $("aiStatus");
     if (!el) return;
