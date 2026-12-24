@@ -230,8 +230,9 @@ function ai_config(): ?array {
 }
 function http_post_json(string $url, array $headers, array $payload): array {
     $body=json_string($payload);
+    $response=''; $statusLine='';
     if (function_exists('curl_init')) {
-        $ch=curl_init($url); $response=''; $tooLarge=false;
+        $ch=curl_init($url); $tooLarge=false;
         curl_setopt_array($ch,[
           CURLOPT_POST=>true, CURLOPT_POSTFIELDS=>$body, CURLOPT_HTTPHEADER=>$headers,
           CURLOPT_RETURNTRANSFER=>false, CURLOPT_FOLLOWLOCATION=>false,
@@ -242,24 +243,36 @@ function http_post_json(string $url, array $headers, array $payload): array {
           }
         ]);
         $ok=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE); $err=curl_error($ch); curl_close($ch);
-        if ($tooLarge) fail('پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.',502);
-        if ($ok===false) { error_log('DK AI network error: '.$err); fail('ارتباط با سرویس هوش مصنوعی برقرار نشد؛ تنظیمات شبکه سرور را بررسی کنید.',502); }
+        if ($tooLarge) throw new RuntimeException('AI response exceeded size limit.');
+        if ($ok===false) {
+            error_log('DK AI network error: '.substr(preg_replace('/[\\r\\n]+/',' ',$err),0,300));
+            throw new RuntimeException('AI provider network request failed.');
+        }
         if ($code<200 || $code>=300) {
             $errorData=json_decode($response,true);
             $providerMessage=is_array($errorData) ? ($errorData['error']['message']??$errorData['message']??'') : '';
             if (!is_string($providerMessage)) $providerMessage='';
-            // Keep provider diagnostics in the server log; never expose credentials or raw payloads to clients.
             error_log('DK AI upstream HTTP '.$code.($providerMessage!=='' ? ' provider_message='.substr(preg_replace('/[\\r\\n]+/',' ', $providerMessage),0,500) : ''));
-            fail('سرویس هوش مصنوعی پاسخ خطا داد (HTTP '.$code.').',502);
+            throw new RuntimeException('AI provider returned HTTP '.$code.'.');
         }
     } else {
         $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>90,'ignore_errors'=>true,'follow_location'=>0]]);
         $response=@file_get_contents($url,false,$ctx);
-        if ($response===false) fail('ارتباط با سرویس هوش مصنوعی برقرار نشد.',502);
-        if (strlen($response)>2000000) fail('پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.',502);
+        if ($response===false) throw new RuntimeException('AI provider network request failed.');
+        if (strlen($response)>2000000) throw new RuntimeException('AI response exceeded size limit.');
         $statusLine=$http_response_header[0]??'';
-        if (!preg_match('/\s2\d\d\s/',$statusLine)) fail('سرویس هوش مصنوعی پاسخ خطا داد.',502);
+        if (!preg_match('/\\s2\\d\\d\\s/',$statusLine)) {
+            $code=0;
+            if (preg_match('/\\s(\\d{3})\\s/',$statusLine,$m)) $code=(int)$m[1];
+            $errorData=json_decode($response,true);
+            $providerMessage=is_array($errorData) ? ($errorData['error']['message']??$errorData['message']??'') : '';
+            if (!is_string($providerMessage)) $providerMessage='';
+            error_log('DK AI upstream HTTP '.$code.($providerMessage!=='' ? ' provider_message='.substr(preg_replace('/[\\r\\n]+/',' ', $providerMessage),0,500) : ''));
+            throw new RuntimeException('AI provider returned HTTP '.$code.'.');
+        }
     }
+    // A successful HTTP response may still be malformed; do not refund it because
+    // the provider may already have charged for inference.
     $decoded=json_decode($response,true);
     if (!is_array($decoded)) fail('پاسخ سرویس هوش مصنوعی JSON معتبر نبود.',502);
     return $decoded;
