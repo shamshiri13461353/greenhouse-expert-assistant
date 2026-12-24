@@ -286,7 +286,8 @@ try {
     if ($method==='POST' && $uri==='/api/register') {
         $d=request_json(); $username=validate_string($d['username']??null,3,80,'نام کاربری');
         $password=$d['password']??''; if (!is_string($password)||strlen($password)<8||strlen($password)>200) fail('نام کاربری حداقل ۳ و گذرواژه حداقل ۸ نویسه باشد.',400);
-        $name=isset($d['name']) ? validate_string($d['name'],0,120,'نام نمایشی') : $username;
+        if (isset($d['name']) && !is_string($d['name'])) fail('نام نمایشی نامعتبر است.',422);
+        $name=isset($d['name']) && trim($d['name'])!=='' ? validate_string($d['name'],1,120,'نام نمایشی') : $username;
         $ip=client_ip(); $identity=hash('sha256','register|'.$ip);
         $pdo=db(); $pdo->beginTransaction();
         try {
