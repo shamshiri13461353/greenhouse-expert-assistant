@@ -434,3 +434,24 @@ input, select, textarea {
   .crop-card { min-height: 126px; padding: 17px 8px; }
   .crop-name { font-size: 13.5pt; }
 }
+
+
+/* Company gold logo belongs in the left side of the welcome hero. */
+.leaf { font-size: 30px; line-height: 1; }
+.company-logo { display:none !important; }
+.hero-mark {
+  flex: 0 0 184px; width:184px; height:184px;
+  border:0; border-radius:0; background:transparent;
+  box-shadow:none; overflow:visible;
+}
+.hero-company-logo {
+  display:block; width:100%; height:100%; object-fit:contain;
+  filter:drop-shadow(0 5px 9px rgba(0,0,0,.24));
+}
+.hero-mark small, .hero-mark span { display:none; }
+@media (max-width: 640px) {
+  .hero-mark { display:flex; flex:0 0 112px; width:112px; height:112px; }
+}
+@media (max-width: 480px) {
+  .hero-mark { display:flex; flex:0 0 88px; width:88px; height:88px; }
+}
