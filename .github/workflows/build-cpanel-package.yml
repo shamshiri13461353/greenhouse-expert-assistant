@@ -8,6 +8,7 @@ on:
       - "passenger_wsgi.py"
       - "requirements.txt"
       - "public/**"
+      - "DEPLOYMENT.md"
       - ".github/workflows/build-cpanel-package.yml"
   workflow_dispatch:
 
