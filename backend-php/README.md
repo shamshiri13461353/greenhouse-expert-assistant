@@ -4,8 +4,8 @@ This backend replaces the Python/FastAPI runtime. The existing browser applicati
 
 ## Layout
 
-- Copy the contents of backend-php/ to /home/ACCOUNT/assistant-expert/.
-- Copy the contents of public/ to /home/ACCOUNT/public_html/expert-assistant-test/.
+- In the generated ZIP, copy the CONTENTS of its `private/` folder (api.php and config.example.php) into /home/ACCOUNT/assistant-expert/.
+- Copy the CONTENTS of its `public/` folder into /home/ACCOUNT/public_html/expert-assistant-test/. Do not upload the `public` folder as a nested folder.
 - Keep config.php, api.php, and all database credentials outside public_html.
 - The public index.php dispatches requests to the private api.php.
 
@@ -23,8 +23,8 @@ For this account, the private path is expected to be /home/h233889/assistant-exp
 
 1. In cPanel → MySQL Database Wizard, create a database and a dedicated database user. Grant that user ALL PRIVILEGES on this database.
 2. In File Manager, create /home/ACCOUNT/assistant-expert/config.php by copying config.example.php. Fill in database name/user/password, a strong initial admin username/password, and Gemini API key.
-3. Upload the contents of backend-php/ into /home/ACCOUNT/assistant-expert/.
-4. Upload the contents of public/ into the document root of expert-assistant-test.peyvandgostar.com.
+3. Extract the ZIP's `private/` folder contents into /home/ACCOUNT/assistant-expert/ so api.php is directly inside that folder.
+4. Extract the ZIP's `public/` folder contents into the document root of expert-assistant-test.peyvandgostar.com so index.php and index.html are directly inside the document root.
 5. Confirm that .htaccess is present and Apache rewrite is enabled (normally enabled on cPanel).
 6. Open https://expert-assistant-test.peyvandgostar.com/api/health. It should return JSON with ok: true. The first request creates the MariaDB tables and provisions the initial admin account.
 7. Confirm ai_configured: true; then test login, registration, Gemini image analysis, expert confirmation, admin review, and approved dataset retrieval.
