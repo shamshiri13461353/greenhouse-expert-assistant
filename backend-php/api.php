@@ -51,6 +51,9 @@ function init_schema(): void {
         name VARCHAR(120) NOT NULL DEFAULT '', role VARCHAR(20) NOT NULL DEFAULT 'expert',
         created BIGINT NOT NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+      "CREATE TABLE IF NOT EXISTS app_meta (
+        meta_key VARCHAR(80) PRIMARY KEY, meta_value TEXT NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
       "CREATE TABLE IF NOT EXISTS sessions (
         token_hash CHAR(64) PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL,
         created BIGINT NOT NULL, expires BIGINT NOT NULL, revoked BIGINT NULL,
@@ -175,13 +178,23 @@ function provision_admin(): void {
     if (($username === '') !== ($password === '')) fail('برای ساخت مدیر، نام کاربری و گذرواژه مدیر باید هر دو تنظیم شوند.', 500);
     if ($username === '') return;
     if (strlen($username)<3 || strlen($username)>80 || strlen($password)<8 || strlen($password)>200) fail('مشخصات مدیر اولیه خارج از محدوده مجاز است.', 500);
-    $q=db()->prepare("SELECT id FROM users WHERE username=?"); $q->execute([$username]); $row=$q->fetch();
+    $pdo=db();
+    $done=$pdo->prepare("SELECT meta_value FROM app_meta WHERE meta_key='admin_bootstrap_done'");
+    $done->execute();
+    if ($done->fetchColumn()==='1') return;
+    $q=$pdo->prepare("SELECT id,pwhash FROM users WHERE username=?"); $q->execute([$username]); $row=$q->fetch();
     if ($row) {
-        db()->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$row['id']]);
+        if (!password_verify_compat($password,(string)$row['pwhash'])) {
+            $pdo->prepare("UPDATE users SET role='admin',pwhash=?,name='مدیر سامانه' WHERE id=?")
+                ->execute([password_hash_compat($password),$row['id']]);
+        } else {
+            $pdo->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$row['id']]);
+        }
     } else {
-        db()->prepare("INSERT INTO users(username,pwhash,name,role,created) VALUES(?,?,?,'admin',?)")
+        $pdo->prepare("INSERT INTO users(username,pwhash,name,role,created) VALUES(?,?,?,'admin',?)")
             ->execute([$username,password_hash_compat($password),'مدیر سامانه',now_ts()]);
     }
+    $pdo->prepare("INSERT INTO app_meta(meta_key,meta_value) VALUES('admin_bootstrap_done','1') ON DUPLICATE KEY UPDATE meta_value='1'")->execute();
 }
 function validate_string($v, int $min, int $max, string $label): string {
     if (!is_string($v)) fail($label.' نامعتبر است.', 422);
