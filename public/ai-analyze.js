@@ -243,6 +243,7 @@ const AI = {
     const imagePayloads = await Promise.all(PHOTO.files.slice(0, 3).map(pf => AI.toDataURL(pf.url)));
     const imageDataUrls = imagePayloads.map(value => "data:image/jpeg;base64," + value);
     const totalBytes = imagePayloads.reduce((sum, value) => sum + value.length, 0);
+    if (imageDataUrls[0].length > 5_900_000) throw new Error("حجم تصویر اصلی برای ثبت پرونده بیش از حد مجاز است؛ لطفاً عکس را کوچک‌تر کنید.");
     if (totalBytes > 15_000_000) throw new Error("حجم مجموع تصاویر برای ارسال پرونده زیاد است؛ تعداد یا وضوح عکس‌ها را کاهش دهید.");
 
     const categoryMap = {
