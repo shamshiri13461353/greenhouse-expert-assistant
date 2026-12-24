@@ -178,23 +178,26 @@ function provision_admin(): void {
     if (($username === '') !== ($password === '')) fail('برای ساخت مدیر، نام کاربری و گذرواژه مدیر باید هر دو تنظیم شوند.', 500);
     if ($username === '') return;
     if (strlen($username)<3 || strlen($username)>80 || strlen($password)<8 || strlen($password)>200) fail('مشخصات مدیر اولیه خارج از محدوده مجاز است.', 500);
-    $pdo=db();
-    $done=$pdo->prepare("SELECT meta_value FROM app_meta WHERE meta_key='admin_bootstrap_done'");
-    $done->execute();
-    if ($done->fetchColumn()==='1') return;
-    $q=$pdo->prepare("SELECT id,pwhash FROM users WHERE username=?"); $q->execute([$username]); $row=$q->fetch();
-    if ($row) {
-        if (!password_verify_compat($password,(string)$row['pwhash'])) {
-            $pdo->prepare("UPDATE users SET role='admin',pwhash=?,name='مدیر سامانه' WHERE id=?")
-                ->execute([password_hash_compat($password),$row['id']]);
+    $pdo=db(); $pdo->beginTransaction();
+    try {
+        $pdo->exec("INSERT IGNORE INTO app_meta(meta_key,meta_value) VALUES('admin_bootstrap_done','0')");
+        $done=$pdo->query("SELECT meta_value FROM app_meta WHERE meta_key='admin_bootstrap_done' FOR UPDATE")->fetchColumn();
+        if ($done==='1') { $pdo->commit(); return; }
+        $q=$pdo->prepare("SELECT id,pwhash FROM users WHERE username=? FOR UPDATE"); $q->execute([$username]); $row=$q->fetch();
+        if ($row) {
+            if (!password_verify_compat($password,(string)$row['pwhash'])) {
+                $pdo->prepare("UPDATE users SET role='admin',pwhash=?,name='مدیر سامانه' WHERE id=?")
+                    ->execute([password_hash_compat($password),$row['id']]);
+            } else {
+                $pdo->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$row['id']]);
+            }
         } else {
-            $pdo->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$row['id']]);
+            $pdo->prepare("INSERT INTO users(username,pwhash,name,role,created) VALUES(?,?,?,'admin',?)")
+                ->execute([$username,password_hash_compat($password),'مدیر سامانه',now_ts()]);
         }
-    } else {
-        $pdo->prepare("INSERT INTO users(username,pwhash,name,role,created) VALUES(?,?,?,'admin',?)")
-            ->execute([$username,password_hash_compat($password),'مدیر سامانه',now_ts()]);
-    }
-    $pdo->prepare("INSERT INTO app_meta(meta_key,meta_value) VALUES('admin_bootstrap_done','1') ON DUPLICATE KEY UPDATE meta_value='1'")->execute();
+        $pdo->prepare("UPDATE app_meta SET meta_value='1' WHERE meta_key='admin_bootstrap_done'")->execute();
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 }
 function validate_string($v, int $min, int $max, string $label): string {
     if (!is_string($v)) fail($label.' نامعتبر است.', 422);
@@ -300,21 +303,24 @@ try {
     if ($method==='POST' && $uri==='/api/login') {
         $d=request_json(); $username=validate_string($d['username']??null,1,80,'نام کاربری'); $password=$d['password']??'';
         if (!is_string($password)||strlen($password)>200) fail('نام کاربری یا گذرواژه اشتباه است.',401);
-        $identity=hash('sha256',strtolower($username).'|'.client_ip()); $pdo=db();
-        $q=$pdo->prepare("SELECT * FROM login_attempts WHERE identity=?"); $q->execute([$identity]); $a=$q->fetch(); $now=now_ts();
-        if ($a && (int)$a['locked_until']>$now) fail('تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.',429);
-        if ($a && $now-(int)$a['window_start']>900) { $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]); $a=null; }
-        $q=$pdo->prepare("SELECT * FROM users WHERE username=?"); $q->execute([$username]); $row=$q->fetch();
-        if (!$row || !password_verify_compat($password,(string)$row['pwhash'])) {
-            $count=($a?(int)$a['attempts']:0)+1; $start=$a?(int)$a['window_start']:$now; $locked=$count>=10?$now+900:0;
-            $pdo->prepare("INSERT INTO login_attempts(identity,attempts,window_start,locked_until) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE attempts=VALUES(attempts),window_start=VALUES(window_start),locked_until=VALUES(locked_until)")->execute([$identity,$count,$start,$locked]);
-            fail('نام کاربری یا گذرواژه اشتباه است.',401);
-        }
-        $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]);
-        $token=b64url(random_bytes(32)); $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
-        $pdo->prepare("DELETE FROM sessions WHERE expires<=? OR revoked IS NOT NULL")->execute([$now]);
-        $pdo->prepare("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)")->execute([hash('sha256',$token),$row['id'],$now,$expires]);
-        json_out(['token'=>$token,'name'=>$row['name'],'role'=>$row['role']?:'expert','expires_at'=>$expires]);
+        $identity=hash('sha256',strtolower($username).'|'.client_ip()); $pdo=db(); $pdo->beginTransaction();
+        try {
+            $q=$pdo->prepare("SELECT * FROM login_attempts WHERE identity=? FOR UPDATE"); $q->execute([$identity]); $a=$q->fetch(); $now=now_ts();
+            if ($a && (int)$a['locked_until']>$now) { $pdo->commit(); fail('تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.',429); }
+            if ($a && $now-(int)$a['window_start']>900) { $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]); $a=null; }
+            $q=$pdo->prepare("SELECT * FROM users WHERE username=?"); $q->execute([$username]); $row=$q->fetch();
+            if (!$row || !password_verify_compat($password,(string)$row['pwhash'])) {
+                $count=($a?(int)$a['attempts']:0)+1; $start=$a?(int)$a['window_start']:$now; $locked=$count>=10?$now+900:0;
+                $pdo->prepare("INSERT INTO login_attempts(identity,attempts,window_start,locked_until) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE attempts=VALUES(attempts),window_start=VALUES(window_start),locked_until=VALUES(locked_until)")->execute([$identity,$count,$start,$locked]);
+                $pdo->commit(); fail('نام کاربری یا گذرواژه اشتباه است.',401);
+            }
+            $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]);
+            $token=b64url(random_bytes(32)); $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
+            $pdo->prepare("DELETE FROM sessions WHERE expires<=? OR revoked IS NOT NULL")->execute([$now]);
+            $pdo->prepare("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)")->execute([hash('sha256',$token),$row['id'],$now,$expires]);
+            $pdo->commit();
+            json_out(['token'=>$token,'name'=>$row['name'],'role'=>$row['role']?:'expert','expires_at'=>$expires]);
+        } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
     }
     if ($method==='POST' && $uri==='/api/logout') {
         $u=auth_user(); $token=bearer_token();
