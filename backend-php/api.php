@@ -444,7 +444,16 @@ try {
             $imageBytes=base64_decode($imageParts[2],true);
             if ($imageBytes===false || strlen($imageBytes)>4500000) fail('حجم یا کدگذاری تصویر معتبر نیست.',422);
             $raw=$v['raw_ai']??[];if(!is_array($raw)) fail('داده تحلیل هوش مصنوعی نامعتبر است.',422);
-            if (strlen(json_string($raw))>100000) fail('حجم تحلیل ذخیره‌شده بیش از حد مجاز است.',422);
+            $extraImages=$raw['additional_images']??[];
+            if (!is_array($extraImages) || count($extraImages)>2) fail('تعداد تصاویر تکمیلی نامعتبر است.',422);
+            $extraBytes=0;
+            foreach ($extraImages as $extraImage) {
+                if (!is_string($extraImage) || strlen($extraImage)<40 || strlen($extraImage)>6000000 || !preg_match('/^[A-Za-z0-9+\\/]+={0,2}$/D',$extraImage)) fail('تصویر تکمیلی معتبر نیست.',422);
+                $decodedExtra=base64_decode($extraImage,true);
+                if ($decodedExtra===false || strlen($decodedExtra)>4500000) fail('حجم تصویر تکمیلی بیش از حد مجاز است.',422);
+                $extraBytes+=strlen($extraImage);
+            }
+            if ($extraBytes>15000000 || strlen(json_string($raw))>16000000) fail('حجم تحلیل یا تصاویر تکمیلی بیش از حد مجاز است.',422);
             $q=$pdo->prepare("INSERT IGNORE INTO case_submissions(user_id,client_uid,crop,stage,diagnosis,note,image,raw_ai,status,created) VALUES(?,?,?,?,?,?,?,?,'pending',?)");
             $q->execute([$u['id'],$uid,$crop,$stage,$diagnosis,$note,$image,json_string($raw),now_ts()]);$added+=$q->rowCount();
         }
