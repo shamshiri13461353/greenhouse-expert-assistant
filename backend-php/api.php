@@ -210,10 +210,16 @@ function json_string($v): string {
 }
 function ai_config(): ?array {
     $provider=strtolower(trim((string)cfg('ai_provider','')));
-    $key=trim((string)cfg('ai_api_key',''));
-    $model=trim((string)cfg('ai_model',''));
+    // Keep the Gisoo credential and model separate from the existing Gemini settings.
+    $key=trim((string)cfg($provider==='gisoo' ? 'gisoo_api_key' : 'ai_api_key',''));
+    $model=trim((string)cfg($provider==='gisoo' ? 'gisoo_model' : 'ai_model',''));
     $base=rtrim(trim((string)cfg('ai_base_url','')),'/');
-    if (!in_array($provider,['gemini','openai','custom'],true) || $key==='') return null;
+    if (!in_array($provider,['gemini','openai','custom','gisoo'],true) || $key==='') return null;
+    if ($provider==='gisoo') {
+        // Pin this provider to Gisoo's Iran endpoint; do not accept a user-controlled host.
+        $base='https://ir.gisoo.pro/api/v1';
+        if ($model==='') return null;
+    }
     if ($provider==='custom') {
         $parts=parse_url($base); $host=strtolower(rtrim((string)($parts['host']??''),'.'));
         $localHttp=($parts['scheme']??'')==='http' && in_array($host,['127.0.0.1','localhost'],true);

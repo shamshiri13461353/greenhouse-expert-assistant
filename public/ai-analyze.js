@@ -335,7 +335,7 @@ const AI = {
       el.textContent = status.message || "برای تحلیل عکس، اتصال API و ورود به حساب لازم است.";
       el.className = "hint off";
     } else {
-      const p = { openai: "OpenAI", gemini: "Gemini", custom: "سرویس سفارشی" }[status.provider] || "هوش مصنوعی";
+      const p = { openai: "OpenAI", gemini: "Gemini", custom: "سرویس سفارشی", gisoo: "گیسو" }[status.provider] || "هوش مصنوعی";
       el.textContent = `متصل و آماده · ${p} · مدل: ${status.model || "پیش‌فرض"} · کیفیت ${AI.cfg?.quality === "high" ? "دقیق" : "اقتصادی"} · ${fa(u.calls)} تحلیل در این دستگاه`;
       el.className = "hint on";
     }
