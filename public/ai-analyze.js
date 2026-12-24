@@ -222,8 +222,10 @@ const AI = {
         btn.disabled = true;
         btn.textContent = "در حال ثبت...";
         try {
-          await AI.confirmExpert(dg);
-          btn.textContent = "✓ انتخاب شد؛ پرونده در صف ارسال برای مدیر است";
+          const saved = await AI.confirmExpert(dg);
+          btn.textContent = saved.synced
+            ? "✓ پرونده برای بررسی مدیر ارسال شد"
+            : "✓ در صف محلی؛ با اتصال اینترنت همگام‌سازی خواهد شد";
         } catch (err) {
           btn.disabled = false;
           btn.textContent = "انتخاب این تشخیص";
@@ -268,11 +270,9 @@ const AI = {
       analysis: AI.currentResult?.data || {},
       selected_diagnosis: dg,
       provider: AI.currentResult?.provider || AI.serverStatus?.provider || "",
-      model: AI.currentResult?.model || AI.serverStatus?.model || "",
-      additional_images: imageDataUrls.slice(1),
-    };
+      model: AI.currentResult?    const clientUid = "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
     SYNC.addCase({
-      client_uid: "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+      client_uid: clientUid,
       crop: state.crop,
       stage: state.stage || "",
       diagnosis: name,
@@ -280,6 +280,13 @@ const AI = {
       image: imageDataUrls[0],
       raw_ai: rawAI,
     });
+
+    // Persist immediately after explicit expert confirmation when online.
+    // If offline or temporarily unavailable, keep the case in the local queue.
+    try { await SYNC.push(); } catch (err) {
+      console.warn("Confirmed case remains queued for sync:", err?.message || err);
+    }
+    const synced = !SYNC.queue().cases.some(x => x.client_uid === clientUid);
 
     state.aiConfirmed = state.aiConfirmed.filter(x => x.dis.name.trim().toLowerCase() !== name.toLowerCase());
     state.aiConfirmed.push(item);
@@ -290,7 +297,10 @@ const AI = {
       image_count: PHOTO.files.length,
       ai_diagnosis: name,
       confirmed_by: "کارشناس",
-      sync_status: "pending",
+      sync_status: synced ? "submitted" : "pending",
+    });
+    localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
+    return { synced };s: "pending",
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
   },
