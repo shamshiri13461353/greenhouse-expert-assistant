@@ -287,7 +287,7 @@ try {
     if ($method==='POST' && $uri==='/api/login') {
         $d=request_json(); $username=validate_string($d['username']??null,1,80,'نام کاربری'); $password=$d['password']??'';
         if (!is_string($password)||strlen($password)>200) fail('نام کاربری یا گذرواژه اشتباه است.',401);
-        $identity=hash('sha256',mb_strtolower($username,'UTF-8').'|'.client_ip()); $pdo=db();
+        $identity=hash('sha256',strtolower($username).'|'.client_ip()); $pdo=db();
         $q=$pdo->prepare("SELECT * FROM login_attempts WHERE identity=?"); $q->execute([$identity]); $a=$q->fetch(); $now=now_ts();
         if ($a && (int)$a['locked_until']>$now) fail('تلاش‌های ورود بیش از حد بوده است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.',429);
         if ($a && $now-(int)$a['window_start']>900) { $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]); $a=null; }
