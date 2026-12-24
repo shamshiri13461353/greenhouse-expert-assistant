@@ -561,7 +561,7 @@ $("syncBtn").addEventListener("click", async () => {
   btn.disabled = true; btn.textContent = "⏳ در حال ارسال...";
   try {
     const r = await SYNC.push();
-    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید به سرور منتقل شد.`);
+    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید و ${r.pushedCases} پرونده برای بررسی مدیر ارسال شد.`);
   } catch (e) { alert("همگام‌سازی ناموفق: " + e.message); }
   btn.textContent = "⬆ ارسال سوابق و پرونده‌ها";
   SYNC.renderStatus();
