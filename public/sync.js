@@ -11,12 +11,13 @@ const SYNC = {
   user: () => localStorage.getItem("srv_user") || "",
 
   /* ---------- صف ---------- */
-  queue() { try { return JSON.parse(localStorage.getItem(SYNC.KEY) || '{"visits":[],"cases":[]}'); } catch (e) { return { visits: [] }; } },
+  queue() { try { return JSON.parse(localStorage.getItem(SYNC.KEY) || '{"visits":[],"cases":[]}'); } catch (e) { return { visits: [], cases: [] }; } },
   saveQueue(q) { localStorage.setItem(SYNC.KEY, JSON.stringify(q)); },
   role: () => localStorage.getItem("srv_role") || "expert",
   migrateQueue() {
     const q = SYNC.queue();
     if (!Array.isArray(q.visits)) q.visits = [];
+    if (!Array.isArray(q.cases)) q.cases = [];
     SYNC.saveQueue(q);
     return q;
   },
@@ -27,13 +28,20 @@ const SYNC = {
     SYNC.saveQueue(q);
     SYNC.renderStatus();
   },
+  addCase(rec) {
+    const q = SYNC.queue();
+    if (!Array.isArray(q.cases)) q.cases = [];
+    q.cases.push(rec);
+    SYNC.saveQueue(q);
+    SYNC.renderStatus();
+  },
 
   /* ---------- ارسال ---------- */
   async push() {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
     if (!base || !SYNC.token()) throw new Error("آدرس سرور یا نشست ورود تنظیم نیست.");
     const q = SYNC.migrateQueue();
-    let pushedV = 0;
+    let pushedV = 0, pushedCases = 0;
     if (q.visits.length) {
       const r = await fetch(`${base}/api/visits/sync`, {
         method: "POST",
@@ -45,9 +53,21 @@ const SYNC = {
       pushedV = j.added + j.updated;
       q.visits = [];
     }
-
+    for (let i = 0; i < q.cases.length; i += 1) {
+      const item = q.cases[i];
+      const r = await fetch(`${base}/api/cases/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+        body: JSON.stringify([item]),
+      });
+      const response = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(response.detail || "ارسال پرونده برای بررسی مدیر ناموفق (" + r.status + ")");
+      pushedCases += Number(response.submitted || 0);
+      q.cases.splice(i, 1);
+      i -= 1;
+    }
     SYNC.saveQueue(q);
-    return { pushedV };
+    return { pushedV, pushedCases };
   },
 
   /* ---------- دریافت ---------- */
