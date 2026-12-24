@@ -104,25 +104,6 @@ const SYNC = {
     return data;
   },
 
-  async pendingCases() {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || "دریافت پرونده‌های در انتظار ناموفق");
-    return data;
-  },
-  async reviewCase(id, action, diagnosis, note) {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/${encodeURIComponent(id)}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
-      body: JSON.stringify({ action, diagnosis, note }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || "ثبت نتیجه بررسی ناموفق");
-    return data;
-  },
-
   /* ---------- حساب ---------- */
   async register(username, password, name) {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
@@ -173,12 +154,13 @@ const SYNC = {
     const q = SYNC.migrateQueue();
     const base = SYNC.srvCfg();
     if (!base || !SYNC.token()) {
-      el.textContent = q.visits.length
-        ? "برای همگام‌سازی " + fa(q.visits.length) + " مورد در صف، حساب سرور را تنظیم کنید."
-        : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این گوشی ذخیره می‌شوند).";
+      const queued = q.visits.length + q.cases.length;
+      el.textContent = queued
+        ? "برای همگام‌سازی " + fa(queued) + " مورد در صف، حساب سرور را تنظیم کنید."
+        : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این دستگاه ذخیره می‌شوند).";
       el.className = "hint off";
     } else {
-      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length)} مورد در صف ارسال`;
+      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length)} بازدید و ${fa(q.cases.length)} پرونده در صف ارسال`;
       el.className = "hint on";
     }
     const btn = $("syncBtn");
