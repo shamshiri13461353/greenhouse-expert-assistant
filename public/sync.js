@@ -53,18 +53,16 @@ const SYNC = {
       pushedV = j.added + j.updated;
       q.visits = [];
     }
-    for (let i = 0; i < q.cases.length; i += 1) {
-      const item = q.cases[i];
+    for (let i = 0; i < q.cases.length;) {
       const r = await fetch(`${base}/api/cases/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
-        body: JSON.stringify([item]),
+        body: JSON.stringify([q.cases[i]]),
       });
       const response = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(response.detail || "ارسال پرونده برای بررسی مدیر ناموفق (" + r.status + ")");
       pushedCases += Number(response.submitted || 0);
       q.cases.splice(i, 1);
-      i -= 1;
     }
     SYNC.saveQueue(q);
     return { pushedV, pushedCases };
@@ -87,6 +85,25 @@ const SYNC = {
     if (!r.ok) throw new Error("دریافت آمار ناموفق (" + r.status + ")");
     return await r.json();
   },
+  async pendingCases() {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "دریافت پرونده‌های در انتظار ناموفق");
+    return data;
+  },
+  async reviewCase(id, action, diagnosis, note) {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+      body: JSON.stringify({ action, diagnosis, note }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "ثبت نتیجه بررسی ناموفق");
+    return data;
+  },
+
   async pendingCases() {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
     const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
