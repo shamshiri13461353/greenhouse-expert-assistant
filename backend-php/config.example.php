@@ -18,7 +18,7 @@ return [
     // Optional Gisoo Vision provider. Set ai_provider to 'gisoo' to activate.
     // The endpoint is pinned in api.php to https://ir.gisoo.pro/api/v1.
     'gisoo_api_key' => '',
-    'gisoo_model' => '', // Enter the exact Vision model ID returned by Gisoo /models.
+    'gisoo_model' => 'openrouter/qwen/qwen3-vl-30b-a3b-instruct', // Qwen3 VL 30B A3B Instruct (Vision + JSON).
     'ai_max_calls_per_hour' => 20,
     'ai_max_images_per_hour' => 60,
     'session_ttl_seconds' => 2592000,
