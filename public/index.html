@@ -112,8 +112,13 @@
           <p class="hint on" id="srvWho"></p>
           <div class="row">
             <button class="btn ghost grow" id="srvHistory" type="button">تاریخچه بازدیدها</button>
-            
             <button class="btn ghost grow" id="srvLogout" type="button">خروج از حساب</button>
+          </div>
+          <button class="btn primary block" id="adminReviewBtn" type="button" hidden>پرونده‌های نیازمند تأیید مدیر</button>
+          <div id="adminReviewPanel" class="card" hidden>
+            <h3>بررسی پرونده‌های کارشناسان</h3>
+            <p class="hint" id="adminReviewStatus"></p>
+            <div id="adminReviewList"></div>
           </div>
         </div>
         <p class="hint" id="syncStatus"></p>
