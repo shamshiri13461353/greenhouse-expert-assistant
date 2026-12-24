@@ -439,8 +439,12 @@ try {
             $uid=validate_string($v['client_uid']??null,1,120,'شناسه پرونده');$crop=validate_string($v['crop']??null,1,80,'محصول');
             $stage=isset($v['stage'])?validate_string($v['stage'],0,80,'مرحله رشد'):'';
             $diagnosis=validate_string($v['diagnosis']??null,1,300,'تشخیص');$note=isset($v['note'])?validate_string($v['note'],0,2000,'یادداشت'):'';
-            $image=$v['image']??'';if(!is_string($image)||strlen($image)<20||strlen($image)>6000000||!preg_match('#^data:image/(jpeg|png|webp);base64,#i',$image)) fail('تصویر پرونده معتبر نیست.',422);
+            $image=$v['image']??'';
+            if (!is_string($image) || strlen($image)<40 || strlen($image)>6000000 || !preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$#i',$image,$imageParts)) fail('تصویر پرونده معتبر نیست.',422);
+            $imageBytes=base64_decode($imageParts[2],true);
+            if ($imageBytes===false || strlen($imageBytes)>4500000) fail('حجم یا کدگذاری تصویر معتبر نیست.',422);
             $raw=$v['raw_ai']??[];if(!is_array($raw)) fail('داده تحلیل هوش مصنوعی نامعتبر است.',422);
+            if (strlen(json_string($raw))>100000) fail('حجم تحلیل ذخیره‌شده بیش از حد مجاز است.',422);
             $q=$pdo->prepare("INSERT IGNORE INTO case_submissions(user_id,client_uid,crop,stage,diagnosis,note,image,raw_ai,status,created) VALUES(?,?,?,?,?,?,?,?,'pending',?)");
             $q->execute([$u['id'],$uid,$crop,$stage,$diagnosis,$note,$image,json_string($raw),now_ts()]);$added+=$q->rowCount();
         }
