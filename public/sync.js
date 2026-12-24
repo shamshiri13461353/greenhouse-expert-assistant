@@ -87,6 +87,24 @@ const SYNC = {
     if (!r.ok) throw new Error("دریافت آمار ناموفق (" + r.status + ")");
     return await r.json();
   },
+  async pendingCases() {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "دریافت پرونده‌های در انتظار ناموفق");
+    return data;
+  },
+  async reviewCase(id, action, diagnosis, note) {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+      body: JSON.stringify({ action, diagnosis, note }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "ثبت نتیجه بررسی ناموفق");
+    return data;
+  },
 
   /* ---------- حساب ---------- */
   async register(username, password, name) {
