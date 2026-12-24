@@ -1,0 +1,35 @@
+name: Build cPanel deployment package
+
+on:
+  push:
+    branches: ["audit/**"]
+    paths:
+      - "server.py"
+      - "passenger_wsgi.py"
+      - "requirements.txt"
+      - "public/**"
+      - ".github/workflows/build-cpanel-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble cPanel application root
+        run: |
+          mkdir -p dist/cpanel
+          cp server.py passenger_wsgi.py requirements.txt dist/cpanel/
+          cp -R public dist/cpanel/public
+          cp DEPLOYMENT.md dist/cpanel/
+          cd dist
+          zip -r greenhouse-expert-assistant-cpanel.zip cpanel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: greenhouse-expert-assistant-cpanel
+          path: dist/greenhouse-expert-assistant-cpanel.zip
+          if-no-files-found: error
+          retention-days: 14
