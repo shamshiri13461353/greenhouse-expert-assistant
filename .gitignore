@@ -20,3 +20,8 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Private PHP configuration and local database exports
+config.php
+backend-php/config.php
+*.sql.gz
