@@ -244,7 +244,14 @@ function http_post_json(string $url, array $headers, array $payload): array {
         $ok=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE); $err=curl_error($ch); curl_close($ch);
         if ($tooLarge) fail('پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.',502);
         if ($ok===false) { error_log('DK AI network error: '.$err); fail('ارتباط با سرویس هوش مصنوعی برقرار نشد؛ تنظیمات شبکه سرور را بررسی کنید.',502); }
-        if ($code<200 || $code>=300) fail('سرویس هوش مصنوعی پاسخ خطا داد (HTTP '.$code.').',502);
+        if ($code<200 || $code>=300) {
+            $errorData=json_decode($response,true);
+            $providerMessage=is_array($errorData) ? ($errorData['error']['message']??$errorData['message']??'') : '';
+            if (!is_string($providerMessage)) $providerMessage='';
+            // Keep provider diagnostics in the server log; never expose credentials or raw payloads to clients.
+            error_log('DK AI upstream HTTP '.$code.($providerMessage!=='' ? ' provider_message='.substr(preg_replace('/[\\r\\n]+/',' ', $providerMessage),0,500) : ''));
+            fail('سرویس هوش مصنوعی پاسخ خطا داد (HTTP '.$code.').',502);
+        }
     } else {
         $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>90,'ignore_errors'=>true,'follow_location'=>0]]);
         $response=@file_get_contents($url,false,$ctx);
@@ -367,7 +374,18 @@ try {
             $url=$base.'/chat/completions'; $headers=['Content-Type: application/json','Authorization: Bearer '.$ai['key']];
             $payload=['model'=>$model,'messages'=>[['role'=>'user','content'=>$content]],'temperature'=>0.2,'response_format'=>['type'=>'json_object']];
         }
-        $result=http_post_json($url,$headers,$payload);
+        try {
+            $result=http_post_json($url,$headers,$payload);
+        } catch (Throwable $e) {
+            // The reservation protects concurrent requests. Refund it when the provider call itself fails.
+            try {
+                $refund=$pdo->prepare("UPDATE ai_usage_limits SET calls=GREATEST(calls-1,0), images=GREATEST(images-?,0) WHERE user_id=? AND window_start=?");
+                $refund->execute([count($images),$u['id'],$window]);
+            } catch (Throwable $refundError) {
+                error_log('DK AI usage refund failed: '.$refundError->getMessage());
+            }
+            throw $e;
+        }
         $output=$provider==='gemini'?($result['candidates'][0]['content']['parts'][0]['text']??null):($result['choices'][0]['message']['content']??null);
         if (!is_string($output)) fail('پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.',502);
         json_out(['text'=>$output,'provider'=>$provider,'model'=>$model]);
