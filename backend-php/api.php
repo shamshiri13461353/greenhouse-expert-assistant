@@ -343,7 +343,11 @@ try {
             }
             $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]);
             // Transparently upgrade legacy unsalted SHA-256 password hashes after a successful login.
-            if (!str_starts_with((string)$row['pwhash'], 'pbkdf2 $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
+            if (!str_starts_with((string)$row['pwhash'], 'pbkdf2$')) {
+                $pdo->prepare("UPDATE users SET pwhash=? WHERE id=?")->execute([password_hash_compat($password),(int)$row['id']]);
+            }
+            $token=b64url(random_bytes(32));
+            $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
             $pdo->prepare("DELETE FROM sessions WHERE expires<=? OR revoked IS NOT NULL")->execute([$now]);
             $pdo->prepare("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)")->execute([hash('sha256',$token),$row['id'],$now,$expires]);
             $pdo->commit();
