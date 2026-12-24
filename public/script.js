@@ -372,9 +372,12 @@ $("dsPick").addEventListener("click", () => $("dsPhoto").click());
 /* ===== حساب سرور ===== */
 function renderSession() {
   const logged = !!SYNC.token();
+  const isAdmin = logged && SYNC.role() === "admin";
   $("srvLoginBox").hidden = logged;
   $("srvSessionBox").hidden = !logged;
-  if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (SYNC.role() === "admin" ? " — مدیر سامانه" : " — کارشناس");
+  $("adminReviewBtn").hidden = !isAdmin;
+  if (!isAdmin) $("adminReviewPanel").hidden = true;
+  if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (isAdmin ? " — مدیر سامانه" : " — کارشناس");
 }
 $("srvUrl").value = localStorage.getItem("srv_url") || "";
 function saveApiUrl() {
@@ -435,6 +438,102 @@ $("srvRegister").addEventListener("click", async () => {
 });
 $("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); AI.serverStatus = null; AI.refreshServerStatus(); });
 $("srvHistory").addEventListener("click", () => loadHistory());
+$("adminReviewBtn").addEventListener("click", () => loadAdminReviews());
+
+async function loadAdminReviews() {
+  const panel = $("adminReviewPanel"), list = $("adminReviewList"), status = $("adminReviewStatus");
+  panel.hidden = false;
+  list.textContent = "در حال دریافت پرونده‌ها...";
+  try {
+    const cases = await SYNC.pendingCases();
+    status.textContent = `${fa(cases.length)} پرونده در انتظار بررسی است.`;
+    list.replaceChildren();
+    if (!cases.length) {
+      list.textContent = "پرونده‌ای در انتظار بررسی نیست.";
+      return;
+    }
+    cases.forEach(c => {
+      const card = document.createElement("article");
+      card.className = "ds-item";
+      const image = document.createElement("img");
+      image.className = "ds-thumb";
+      image.alt = "تصویر پرونده";
+      image.src = typeof c.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(c.image) ? c.image : "";
+      const info = document.createElement("div");
+      info.className = "ds-info";
+      const title = document.createElement("strong");
+      title.textContent = String(c.diagnosis || "بدون تشخیص");
+      const meta = document.createElement("span");
+      meta.className = "hint";
+      meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username || "کارشناس"}`;
+      const note = document.createElement("span");
+      note.className = "hint";
+      note.textContent = c.note || "بدون یادداشت";
+      info.append(title, meta, note);
+
+      let raw = {};
+      try { raw = typeof c.raw_ai === "string" ? JSON.parse(c.raw_ai || "{}") : (c.raw_ai || {}); } catch (_) { raw = {}; }
+      const analysis = raw.analysis || {};
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "مشاهده تحلیل کامل هوش مصنوعی";
+      const pre = document.createElement("pre");
+      pre.className = "hint";
+      pre.style.whiteSpace = "pre-wrap";
+      pre.textContent = JSON.stringify({
+        provider: raw.provider || "",
+        model: raw.model || "",
+        image_notes: analysis.image_notes || "",
+        missing_data: analysis.missing_data || [],
+        diagnoses: analysis.diagnoses || [],
+        expert_note: analysis.expert_note || "",
+        additional_images_count: Array.isArray(raw.additional_images) ? raw.additional_images.length : 0,
+      }, null, 2);
+      details.append(summary, pre);
+      info.appendChild(details);
+
+      const actions = document.createElement("div");
+      actions.className = "row";
+      const approve = document.createElement("button");
+      approve.className = "btn primary small";
+      approve.textContent = "تأیید و افزودن به بانک مشترک";
+      const reject = document.createElement("button");
+      reject.className = "btn ghost small";
+      reject.textContent = "رد پرونده";
+      approve.addEventListener("click", async () => {
+        const diagnosis = prompt("تشخیص نهایی (در صورت نیاز اصلاح کنید):", c.diagnosis);
+        if (diagnosis === null || !diagnosis.trim()) return;
+        const reviewNote = prompt("یادداشت مدیر (اختیاری):", "") || "";
+        approve.disabled = true;
+        try {
+          await SYNC.reviewCase(c.id, "approve", diagnosis.trim(), reviewNote);
+          await loadAdminReviews();
+        } catch (err) {
+          approve.disabled = false;
+          alert("تأیید پرونده ناموفق بود: " + err.message);
+        }
+      });
+      reject.addEventListener("click", async () => {
+        const reason = prompt("دلیل رد پرونده:", "");
+        if (reason === null) return;
+        reject.disabled = true;
+        try {
+          await SYNC.reviewCase(c.id, "reject", "", reason);
+          await loadAdminReviews();
+        } catch (err) {
+          reject.disabled = false;
+          alert("رد پرونده ناموفق بود: " + err.message);
+        }
+      });
+      actions.append(approve, reject);
+      card.append(image, info, actions);
+      list.appendChild(card);
+    });
+  } catch (err) {
+    status.textContent = err.message;
+    list.textContent = "";
+  }
+}
 
 async function loadHistory() {
   $("histList").innerHTML = `<p class="hint">در حال دریافت...</p>`;
@@ -464,7 +563,7 @@ $("syncBtn").addEventListener("click", async () => {
     const r = await SYNC.push();
     alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید به سرور منتقل شد.`);
   } catch (e) { alert("همگام‌سازی ناموفق: " + e.message); }
-  btn.textContent = "⬆ همگام‌سازی سوابق بازدید";
+  btn.textContent = "⬆ ارسال سوابق و پرونده‌ها";
   SYNC.renderStatus();
 });
 
