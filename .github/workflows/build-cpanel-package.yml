@@ -25,8 +25,8 @@ jobs:
           cp server.py passenger_wsgi.py requirements.txt dist/cpanel/
           cp -R public dist/cpanel/public
           cp DEPLOYMENT.md dist/cpanel/
-          cd dist
-          zip -r greenhouse-expert-assistant-cpanel.zip cpanel
+          cd dist/cpanel
+          zip -r ../greenhouse-expert-assistant-cpanel.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: greenhouse-expert-assistant-cpanel
