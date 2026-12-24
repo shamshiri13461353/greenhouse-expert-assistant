@@ -1,12 +1,12 @@
 /* ============================================================
    همگام‌سازی با سرور (فاز A)
-   صف محلی + ارسال بازدیدها و دیتاست + دریافت تاریخچه
+   صف محلی + همگام‌سازی سوابق بازدید + دریافت تاریخچه
    آفلاین دوست: تا اینترنت نباشد، در صف می‌ماند و بعداً می‌رود.
    ============================================================ */
 
 const SYNC = {
   KEY: "sync_queue",
-  srvCfg: () => localStorage.getItem("srv_url") || "",  // مثال: https://example.com
+  srvCfg: () => localStorage.getItem("srv_url") || (["localhost","127.0.0.1"].includes(window.location.hostname) ? window.location.origin : ""),  // Pages is static; never assume it hosts the API
   token: () => localStorage.getItem("srv_token") || "",
   user: () => localStorage.getItem("srv_user") || "",
 
@@ -18,11 +18,6 @@ const SYNC = {
     const q = SYNC.queue();
     if (!Array.isArray(q.visits)) q.visits = [];
     if (!Array.isArray(q.cases)) q.cases = [];
-    // صف قدیمی دیتاست را به پرونده‌های نیازمند تأیید تبدیل می‌کنیم؛ هرگز به دیتاست معتبر نمی‌رود.
-    if (Array.isArray(q.dataset) && q.dataset.length) {
-      q.cases.push(...q.dataset.map(x => ({ ...x, raw_ai: {} })));
-      q.dataset = [];
-    }
     SYNC.saveQueue(q);
     return q;
   },
@@ -33,7 +28,7 @@ const SYNC = {
     SYNC.saveQueue(q);
     SYNC.renderStatus();
   },
-  addDataset(rec) {
+  addCase(rec) {
     const q = SYNC.queue();
     if (!Array.isArray(q.cases)) q.cases = [];
     q.cases.push(rec);
@@ -46,7 +41,7 @@ const SYNC = {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
     if (!base || !SYNC.token()) throw new Error("آدرس سرور یا نشست ورود تنظیم نیست.");
     const q = SYNC.migrateQueue();
-    let pushedV = 0, pushedD = 0;
+    let pushedV = 0, pushedCases = 0;
     if (q.visits.length) {
       const r = await fetch(`${base}/api/visits/sync`, {
         method: "POST",
@@ -58,21 +53,19 @@ const SYNC = {
       pushedV = j.added + j.updated;
       q.visits = [];
     }
-    if (q.cases.length) {
-      for (let i = 0; i < q.cases.length; i += 2) {
-        const chunk = q.cases.slice(i, i + 2);
-        const r = await fetch(`${base}/api/cases/submit`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
-          body: JSON.stringify(chunk),
-        });
-        if (!r.ok) throw new Error("ارسال پرونده برای بررسی ناموفق (" + r.status + "): " + ((await r.json().catch(() => ({}))).detail || ""));
-        pushedD += (await r.json()).submitted || chunk.length;
-      }
-      q.cases = [];
+    for (let i = 0; i < q.cases.length;) {
+      const r = await fetch(`${base}/api/cases/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+        body: JSON.stringify([q.cases[i]]),
+      });
+      const response = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(response.detail || "ارسال پرونده برای بررسی مدیر ناموفق (" + r.status + ")");
+      pushedCases += Number(response.submitted || 0);
+      q.cases.splice(i, 1);
     }
     SYNC.saveQueue(q);
-    return { pushedV, pushedD };
+    return { pushedV, pushedCases };
   },
 
   /* ---------- دریافت ---------- */
@@ -84,24 +77,6 @@ const SYNC = {
     if (!r.ok) throw new Error("دریافت بازدیدها ناموفق (" + r.status + ")");
     return await r.json();
   },
-  async pendingCases() {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "دریافت پرونده‌های در انتظار ناموفق");
-    return r.json();
-  },
-  async reviewCase(id, action, diagnosis, note) {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/admin/cases/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` }, body: JSON.stringify({ action, diagnosis, note }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "ثبت نتیجه بررسی ناموفق");
-    return r.json();
-  },
-  async fetchApprovedDataset(limit = 100) {
-    const base = SYNC.srvCfg().replace(/\/+$/, "");
-    const r = await fetch(`${base}/api/dataset?limit=${limit}`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
-    if (!r.ok) throw new Error("دریافت بانک مشترک ناموفق (" + r.status + ")");
-    return r.json();
-  },
   async fetchStats() {
     const base = SYNC.srvCfg().replace(/\/+$/, "");
     const r = await fetch(`${base}/api/dataset/stats`, {
@@ -109,6 +84,24 @@ const SYNC = {
     });
     if (!r.ok) throw new Error("دریافت آمار ناموفق (" + r.status + ")");
     return await r.json();
+  },
+  async pendingCases() {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/pending`, { headers: { Authorization: `Bearer ${SYNC.token()}` } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "دریافت پرونده‌های در انتظار ناموفق");
+    return data;
+  },
+  async reviewCase(id, action, diagnosis, note) {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/admin/cases/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SYNC.token()}` },
+      body: JSON.stringify({ action, diagnosis, note }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "ثبت نتیجه بررسی ناموفق");
+    return data;
   },
 
   /* ---------- حساب ---------- */
@@ -135,7 +128,19 @@ const SYNC = {
     SYNC.renderStatus();
     return j;
   },
-  logout() {
+  async logout() {
+    const base = SYNC.srvCfg().replace(/\/+$/, "");
+    const token = SYNC.token();
+    if (base && token) {
+      try {
+        await fetch(`${base}/api/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (_) {
+        // خروج محلی حتی در حالت آفلاین انجام می‌شود؛ نشست سرور تا پایان اعتبار باقی می‌ماند.
+      }
+    }
     localStorage.removeItem("srv_token");
     localStorage.removeItem("srv_user");
     localStorage.removeItem("srv_role");
@@ -149,12 +154,13 @@ const SYNC = {
     const q = SYNC.migrateQueue();
     const base = SYNC.srvCfg();
     if (!base || !SYNC.token()) {
-      el.textContent = q.visits.length + q.cases.length
-        ? "برای همگام‌سازی " + fa(q.visits.length + q.cases.length) + " مورد در صف، حساب سرور را تنظیم کنید."
-        : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این گوشی ذخیره می‌شوند).";
+      const queued = q.visits.length + q.cases.length;
+      el.textContent = queued
+        ? "برای همگام‌سازی " + fa(queued) + " مورد در صف، حساب سرور را تنظیم کنید."
+        : "همگام‌سازی غیرفعال — حساب سرور تنظیم نشده (داده‌ها فقط روی این دستگاه ذخیره می‌شوند).";
       el.className = "hint off";
     } else {
-      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length + q.cases.length)} مورد در صف ارسال`;
+      el.textContent = `متصل: ${SYNC.user()} — ${fa(q.visits.length)} بازدید و ${fa(q.cases.length)} پرونده در صف ارسال`;
       el.className = "hint on";
     }
     const btn = $("syncBtn");

@@ -23,10 +23,13 @@ function imgFile(disId) {
 /* ===== حالت برنامه ===== */
 const state = {
   crop: null, stage: null, ghName: "",
-  env: {}, symptoms: new Set(), confirmed: [],
+  env: {}, symptoms: new Set(), confirmed: [], aiConfirmed: [],
 };
 
 const fa = n => Number(n).toLocaleString("fa-IR");
+const htmlSafe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[ch]));
 const $ = id => document.getElementById(id);
 
 function showStep(id) {
@@ -46,7 +49,7 @@ function renderCropCounts() {
 document.querySelectorAll(".crop-card").forEach(card => {
   card.addEventListener("click", () => {
     state.crop = card.dataset.crop;
-    state.symptoms.clear(); state.confirmed = [];
+    state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = [];
     $("cropBadge").hidden = false;
     $("cropBadge").textContent = CROPS[state.crop] + " ✕";
     $("appSub").textContent = "حالت فعال: " + CROPS[state.crop];
@@ -55,7 +58,7 @@ document.querySelectorAll(".crop-card").forEach(card => {
 });
 $("cropBadge").addEventListener("click", () => {
   if (!confirm("محصول تغییر کند؟ علائم انتخاب‌شده‌ی این بازدید پاک می‌شود.")) return;
-  state.crop = null; state.symptoms.clear(); state.confirmed = [];
+  state.crop = null; state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = [];
   $("cropBadge").hidden = true;
   $("appSub").textContent = "ابتدا محصول را انتخاب کنید";
   showStep("step-crop");
@@ -78,7 +81,10 @@ function readEnv() {
   return {
     tempDay: $("tempDay").value, tempNight: $("tempNight").value,
     humidity: $("humidity").value, ec: $("ec").value,
-    ph: $("ph").value, ventilation: $("ventilation").value,
+    ph: $("ph").value, ecDrain: $("ecDrain").value,
+    phDrain: $("phDrain").value, ecWater: $("ecWater").value,
+    drainagePct: $("drainagePct").value, irrigations: $("irrigations").value,
+    substrate: $("substrate").value, ventilation: $("ventilation").value,
   };
 }
 function renderEnvHint() {
@@ -88,12 +94,14 @@ function renderEnvHint() {
   if (+d.tempNight < 14) tips.push("دمای شب پایین است — ریسک تنش سرمایی و پنجه‌گاوی");
   if (+d.humidity >= 85) tips.push("رطوبت بالاست — ریسک بیماری‌های قارچی");
   if (+d.humidity < 50) tips.push("رطوبت پایین است — شرایط مساعد کنه قرمز");
-  if (+d.ec >= 3.5) tips.push("EC بالاست — ریسک شوری و آند");
+  if (+d.ec >= 3.5) tips.push("EC محلول ورودی بالاست — ریسک افزایش فشار اسمزی");
+  if (+d.ecDrain > 0 && +d.ec > 0 && (+d.ecDrain - +d.ec) >= 0.5) tips.push("EC زه‌آب دست‌کم ۰٫۵ واحد بالاتر از ورودی است — احتمال انباشت نمک در ناحیه ریشه؛ روند چند نوبت را بررسی کنید");
+  if (d.drainagePct !== "" && +d.drainagePct < 10) tips.push("درصد زه‌آب ثبت‌شده پایین است — کفایت آبشویی و یکنواختی آبیاری را بررسی کنید");
   if (+d.ph >= 7) tips.push("pH قلیایی است — ریسک کمبود آهن، منیزیم، روی و منگنز");
   if (+d.ph > 0 && +d.ph < 5.5) tips.push("pH اسیدی است — ریسک کمبود مولیبدن و سمیت عناصر");
   $("envHint").textContent = tips.length ? "⚠️ هشدار محیطی: " + tips.join(" · ") : "✅ شرایط محیطی ثبت‌شده در محدوده متعارف است.";
 }
-["tempDay","tempNight","humidity","ec","ph","ventilation"].forEach(id =>
+["tempDay","tempNight","humidity","ec","ph","ecDrain","phDrain","ecWater","drainagePct","irrigations","substrate","ventilation"].forEach(id =>
   $(id).addEventListener("input", renderEnvHint));
 $("back1").addEventListener("click", () => showStep("step-setup"));
 $("toStep3").addEventListener("click", () => { renderSymList(); showStep("step-sym"); });
@@ -160,7 +168,10 @@ function runDiagnosis() {
       return;
     }
   }
-  state.confirmed = scores.slice(0, 4);
+  const ruleResults = scores.slice(0, 4);
+  const ruleNames = new Set(ruleResults.map(x => String(x.dis.name).trim().toLowerCase()));
+  const selectedAI = state.aiConfirmed.filter(x => !ruleNames.has(String(x.dis.name).trim().toLowerCase()));
+  state.confirmed = [...ruleResults, ...selectedAI].slice(0, 6);
   renderResults(conds);
   showStep("step-result");
 }
@@ -175,12 +186,12 @@ function renderResults(conds) {
     el.insertAdjacentHTML("beforeend", `<div class="card env-note"><strong>شرایط زمینه‌ساز ثبت‌شده:</strong><ul>${envNotes.map(x=>`<li>${x}</li>`).join("")}</ul></div>`);
   }
   state.confirmed.forEach((s, i) => {
-    const d = s.dis, pct = Math.min(95, Math.max(10, s.conf));
+    const d = s.dis, pct = Math.min(100, Math.max(0, s.conf));
     el.insertAdjacentHTML("beforeend", `
       <div class="card result">
         <div class="result-head">
           <h3>${i === 0 ? "🔒 " : ""}${d.name}</h3>
-          <span class="conf">${fa(pct)}٪ تطابق</span>
+          <span class="conf">${fa(pct)}٪ ${s.source === "ai" ? "اطمینان اعلام‌شده AI" : "امتیاز تطابق"}</span>
         </div>
         <div class="bar"><div class="bar-fill" style="width:${pct}%"></div></div>
         <span class="tag ${catClass(d.cat)}">${d.cat}</span>
@@ -196,7 +207,7 @@ function renderResults(conds) {
 $("back3").addEventListener("click", () => showStep("step-result"));
 $("back4").addEventListener("click", () => showStep("step-result"));
 $("makeReport").addEventListener("click", () => { renderReport(); showStep("step-report"); });
-$("newVisit").addEventListener("click", () => { SYNC.queueCurrentVisit(); state.crop = null; PHOTO.files = []; showStep("step-crop"); });
+$("newVisit").addEventListener("click", () => { SYNC.queueCurrentVisit(); state.crop = null; state.stage = null; state.symptoms.clear(); state.confirmed = []; state.aiConfirmed = []; PHOTO.files = []; showStep("step-crop"); });
 
 /* ===== گزارش ===== */
 function renderReport() {
@@ -208,12 +219,16 @@ function renderReport() {
       <p>${jalali}</p>
     </div>
     <table class="rep-t"><tbody>
-      <tr><th>گلخانه</th><td>${state.ghName || "— نامشخص —"}</td></tr>
+      <tr><th>گلخانه</th><td>${htmlSafe(state.ghName || "— نامشخص —")}</td></tr>
       <tr><th>محصول</th><td>${CROPS[state.crop]}</td></tr>
       <tr><th>مرحله رشد</th><td>${STAGES[state.stage]}</td></tr>
       <tr><th>دمای روز / شب</th><td>${e.tempDay ? fa(e.tempDay) : "—"} / ${e.tempNight ? fa(e.tempNight) : "—"} °C</td></tr>
       <tr><th>رطوبت نسبی</th><td>${e.humidity ? fa(e.humidity) + "٪" : "—"}</td></tr>
-      <tr><th>EC / pH</th><td>${e.ec || "—"} / ${e.ph || "—"}</td></tr>
+      <tr><th>EC / pH محلول ورودی</th><td>${e.ec || "—"} / ${e.ph || "—"}</td></tr>
+      <tr><th>EC / pH زه‌آب</th><td>${e.ecDrain || "—"} / ${e.phDrain || "—"}</td></tr>
+      <tr><th>EC آب خام</th><td>${e.ecWater || "—"}</td></tr>
+      <tr><th>درصد زه‌آب / نوبت آبیاری</th><td>${e.drainagePct || "—"}٪ / ${e.irrigations || "—"}</td></tr>
+      <tr><th>بستر کشت</th><td>${{coco_perlite:"کوکوپیت / پرلیت",rockwool:"راک‌وول",soil:"خاک",other:"سایر"}[e.substrate] || "—"}</td></tr>
       <tr><th>تهویه</th><td>${{ok:"مطلوب",poor:"ضعیف",none:"ناکافی"}[e.ventilation]}</td></tr>
     </tbody></table>
     <h3 class="rep-sec">تشخیص‌ها و توصیه‌ها</h3>
@@ -319,62 +334,37 @@ $("aiAnalyzeBtn").addEventListener("click", async () => {
     const result = await AI.call(PHOTO.files);
     AI.render(result);
   } catch (err) {
-    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${err.message}<br>اگر از داخل ایران فراخوانی می‌کنید، سرویس باید از طریق IP خارج از ایران در دسترس باشد؛ یا از گزینه‌ی «سرویس سفارشی» با آدرس واسط خود استفاده کنید.</div>`;
+    $("aiResult").innerHTML = `<div class="card env-note"><strong>تحلیل ناموفق:</strong> ${htmlSafe(err.message)}<br>اتصال هوش مصنوعی از سرور انجام می‌شود؛ تنظیمات کلید، مدل و دسترسی شبکه را در محیط سرور بررسی کنید.</div>`;
   }
   btn.textContent = "🤖 تحلیل با هوش مصنوعی";
   AI.renderStatus();
 });
 
-/* تنظیمات */
-$("aiProvider").addEventListener("change", e => {
-  $("aiBaseUrlWrap").hidden = e.target.value !== "custom";
-});
-let aiQuality = "low";
+/* تنظیمات امن هوش مصنوعی؛ کلید و مدل فقط روی سرور پیکربندی می‌شوند. */
+let aiQuality = AI.cfg?.quality || "low";
 $("qLow").addEventListener("click", () => { aiQuality = "low"; $("qLow").classList.add("on"); $("qHigh").classList.remove("on"); });
 $("qHigh").addEventListener("click", () => { aiQuality = "high"; $("qHigh").classList.add("on"); $("qLow").classList.remove("on"); });
 $("aiSaveCfg").addEventListener("click", () => {
-  const cfg = {
-    provider: $("aiProvider").value,
-    key: $("aiKey").value.trim(),
-    baseUrl: $("aiBaseUrl").value.trim(),
-    model: $("aiModel").value.trim(),
-    quality: aiQuality,
-  };
-  if (!cfg.key) return alert("کلید API را وارد کنید.");
-  // تشخیص خودکار سرویس از روی شکل کلید — جلوگیری از خطای «کلید اشتباه»
-  const isGoogleKey = cfg.key.startsWith("AIza") || cfg.key.startsWith("AQ.");
-  if (isGoogleKey && cfg.provider !== "gemini") {
-    if (confirm("این کلید متعلق به Google Gemini است (با AIza شروع می‌شود) اما سرویس انتخابی «ChatGPT/OpenAI» است.\n\nسرویس به «Gemini گوگل» تغییر کند و ذخیره شود؟")) {
-      cfg.provider = "gemini";
-      $("aiProvider").value = "gemini";
-      $("aiBaseUrlWrap").hidden = true;
-    } else {
-      return;
-    }
-  }
-  if (cfg.key.startsWith("sk-") && cfg.provider === "gemini") {
-    if (confirm("این کلید به شکل کلید OpenAI است (sk-...) اما سرویس انتخابی «Gemini» است.\n\nسرویس به «ChatGPT (OpenAI)» تغییر کند و ذخیره شود؟")) {
-      cfg.provider = "openai";
-      $("aiProvider").value = "openai";
-    } else {
-      return;
-    }
-  }
-  AI.save(cfg);
-  alert("تنظیمات ذخیره شد. سرویس فعال: " + ({openai:"ChatGPT", gemini:"Gemini گوگل", custom:"سرویس سفارشی"})[cfg.provider]);
+  AI.save({ quality: aiQuality });
+  alert("کیفیت تحلیل روی این دستگاه ذخیره شد. کلید و مدل از تنظیمات سرور خوانده می‌شوند.");
 });
-$("aiClearCfg").addEventListener("click", () => { AI.save({ provider: "openai", key: "", quality: "low" }); alert("کلید حذف شد."); });
+$("aiClearCfg").addEventListener("click", () => {
+  AI.save({ quality: "low" });
+  aiQuality = "low";
+  $("qLow").classList.add("on"); $("qHigh").classList.remove("on");
+  alert("تنظیمات محلی بازنشانی شد.");
+});
 (function loadCfgToForm() {
-  if (!AI.cfg) { $("qLow").classList.add("on"); return; }
-  $("aiProvider").value = AI.cfg.provider || "openai";
-  $("aiBaseUrlWrap").hidden = $("aiProvider").value !== "custom";
-  $("aiKey").value = AI.cfg.key || "";
-  $("aiBaseUrl").value = AI.cfg.baseUrl || "";
-  $("aiModel").value = AI.cfg.model || "";
-  aiQuality = AI.cfg.quality || "low";
+  aiQuality = AI.cfg?.quality || "low";
   $(aiQuality === "high" ? "qHigh" : "qLow").classList.add("on");
   const u = AI.usage();
-  $("aiUsageNote").textContent = u.calls ? `مصرف تاکنون: ${u.calls} تحلیل / ${u.images} عکس` : "";
+  $("aiUsageNote").textContent = u.calls ? `مصرف این دستگاه: ${u.calls} تحلیل / ${u.images} عکس` : "";
+  AI.refreshServerStatus().then(status => {
+    const el = $("aiServerConfigStatus");
+    if (el) el.textContent = status.configured
+      ? `سرویس آماده است: ${status.provider} · مدل: ${status.model || "پیش‌فرض"}`
+      : (status.message || "سرویس هوش مصنوعی روی سرور تنظیم نشده است.");
+  });
 })();
 
 $("dsPick").addEventListener("click", () => $("dsPhoto").click());
@@ -382,19 +372,60 @@ $("dsPick").addEventListener("click", () => $("dsPhoto").click());
 /* ===== حساب سرور ===== */
 function renderSession() {
   const logged = !!SYNC.token();
+  const isAdmin = logged && SYNC.role() === "admin";
   $("srvLoginBox").hidden = logged;
   $("srvSessionBox").hidden = !logged;
-  if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (SYNC.role() === "admin" ? " — مدیر سامانه" : " — کارشناس");
-  $("adminReviewBtn").hidden = !logged || SYNC.role() !== "admin";
+  $("adminReviewBtn").hidden = !isAdmin;
+  if (!isAdmin) $("adminReviewPanel").hidden = true;
+  if (logged) $("srvWho").textContent = "کاربر: " + SYNC.user() + (isAdmin ? " — مدیر سامانه" : " — کارشناس");
 }
-$("srvUrl").value = SYNC.srvCfg();
+$("srvUrl").value = localStorage.getItem("srv_url") || "";
+function saveApiUrl() {
+  const raw = $("srvUrl").value.trim().replace(/\/+$/, "");
+  if (!raw) {
+    localStorage.removeItem("srv_url");
+    AI.serverStatus = null;
+    AI.refreshServerStatus();
+    SYNC.renderStatus();
+    return "";
+  }
+  let parsed;
+  try { parsed = new URL(raw); } catch (_) { throw new Error("آدرس API معتبر نیست."); }
+  if (!["https:", "http:"].includes(parsed.protocol) || (parsed.protocol === "http:" && !["localhost", "127.0.0.1"].includes(parsed.hostname))) {
+    throw new Error("برای سرور واقعی فقط HTTPS مجاز است.");
+  }
+  if (parsed.pathname !== "/" || parsed.search || parsed.hash || parsed.username || parsed.password) {
+    throw new Error("فقط آدرس اصلی سرور را وارد کنید؛ مسیر، پارامتر یا اطلاعات ورود مجاز نیست.");
+  }
+  localStorage.setItem("srv_url", parsed.origin);
+  AI.serverStatus = null;
+  SYNC.renderStatus();
+  return parsed.origin;
+}
+$("saveApiUrl").addEventListener("click", () => {
+  try {
+    const url = saveApiUrl();
+    if (!url) { alert("آدرس API پاک شد."); return; }
+    AI.refreshServerStatus().then(status => alert(status.message || (status.reachable ? "اتصال به API برقرار است." : "اتصال برقرار نشد.")));
+  } catch (e) { alert(e.message); }
+});
+$("checkApiBtn").addEventListener("click", async () => {
+  const btn = $("checkApiBtn");
+  try {
+    saveApiUrl();
+    btn.disabled = true; btn.textContent = "در حال بررسی...";
+    const status = await AI.refreshServerStatus();
+    alert(status.message || (status.reachable ? "اتصال API برقرار است." : "اتصال API برقرار نشد."));
+  } catch (e) { alert(e.message); }
+  finally { btn.disabled = false; btn.textContent = "بررسی اتصال"; }
+});
 (function () { renderSession(); SYNC.renderStatus(); })();
 
 $("srvLogin").addEventListener("click", async () => {
-  localStorage.setItem("srv_url", $("srvUrl").value.trim());
+  saveApiUrl();
   try {
     await SYNC.login($("srvUser").value.trim(), $("srvPass").value);
-    renderSession(); alert("ورود موفق.");
+    renderSession(); await AI.refreshServerStatus(); alert("ورود موفق.");
   } catch (e) { alert(e.message); }
 });
 $("srvRegister").addEventListener("click", async () => {
@@ -402,65 +433,125 @@ $("srvRegister").addEventListener("click", async () => {
   try {
     await SYNC.register($("srvUser").value.trim(), $("srvPass").value, $("srvUser").value.trim());
     await SYNC.login($("srvUser").value.trim(), $("srvPass").value);
-    renderSession(); alert("ثبت‌نام و ورود موفق.");
+    renderSession(); await AI.refreshServerStatus(); alert("ثبت‌نام و ورود موفق.");
   } catch (e) { alert(e.message); }
 });
-$("srvLogout").addEventListener("click", () => { SYNC.logout(); renderSession(); });
+$("srvLogout").addEventListener("click", async () => { await SYNC.logout(); renderSession(); AI.serverStatus = null; AI.refreshServerStatus(); });
 $("srvHistory").addEventListener("click", () => loadHistory());
 $("adminReviewBtn").addEventListener("click", () => loadAdminReviews());
+
 async function loadAdminReviews() {
   const panel = $("adminReviewPanel"), list = $("adminReviewList"), status = $("adminReviewStatus");
-  panel.hidden = false; list.textContent = "در حال دریافت پرونده‌ها...";
+  panel.hidden = false;
+  list.textContent = "در حال دریافت پرونده‌ها...";
   try {
     const cases = await SYNC.pendingCases();
     status.textContent = `${fa(cases.length)} پرونده در انتظار بررسی است.`;
-    list.innerHTML = "";
-    if (!cases.length) { list.textContent = "پرونده‌ای در انتظار بررسی نیست."; return; }
+    list.replaceChildren();
+    if (!cases.length) {
+      list.textContent = "پرونده‌ای در انتظار بررسی نیست.";
+      return;
+    }
     cases.forEach(c => {
-      const card = document.createElement("div"); card.className = "ds-item";
-      const img = document.createElement("img"); img.className = "ds-thumb"; img.src = c.image; img.alt = "تصویر پرونده";
-      const info = document.createElement("div"); info.className = "ds-info";
-      const title = document.createElement("strong"); title.textContent = c.diagnosis;
-      const meta = document.createElement("span"); meta.className = "hint"; meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username}`;
-      const note = document.createElement("span"); note.className = "hint"; note.textContent = c.note || "بدون یادداشت";
+      const card = document.createElement("article");
+      card.className = "ds-item";
+      const image = document.createElement("img");
+      image.className = "ds-thumb";
+      image.alt = "تصویر پرونده";
+      image.src = typeof c.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(c.image) ? c.image : "";
+      const info = document.createElement("div");
+      info.className = "ds-info";
+      const title = document.createElement("strong");
+      title.textContent = String(c.diagnosis || "بدون تشخیص");
+      const meta = document.createElement("span");
+      meta.className = "hint";
+      meta.textContent = `${CROPS[c.crop] || c.crop} · ${STAGES[c.stage] || c.stage || "—"} · ارسال‌کننده: ${c.submitter_name || c.submitter_username || "کارشناس"}`;
+      const note = document.createElement("span");
+      note.className = "hint";
+      note.textContent = c.note || "بدون یادداشت";
       info.append(title, meta, note);
-      const actions = document.createElement("div"); actions.className = "row";
-      const approve = document.createElement("button"); approve.className = "btn primary small"; approve.textContent = "تأیید";
-      const reject = document.createElement("button"); reject.className = "btn ghost small"; reject.textContent = "رد";
+
+      let raw = {};
+      try { raw = typeof c.raw_ai === "string" ? JSON.parse(c.raw_ai || "{}") : (c.raw_ai || {}); } catch (_) { raw = {}; }
+      const analysis = raw.analysis || {};
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "مشاهده تحلیل کامل هوش مصنوعی";
+      const pre = document.createElement("pre");
+      pre.className = "hint";
+      pre.style.whiteSpace = "pre-wrap";
+      pre.textContent = JSON.stringify({
+        provider: raw.provider || "",
+        model: raw.model || "",
+        image_notes: analysis.image_notes || "",
+        missing_data: analysis.missing_data || [],
+        diagnoses: analysis.diagnoses || [],
+        expert_note: analysis.expert_note || "",
+        additional_images_count: Array.isArray(raw.additional_images) ? raw.additional_images.length : 0,
+      }, null, 2);
+      details.append(summary, pre);
+      info.appendChild(details);
+
+      const actions = document.createElement("div");
+      actions.className = "row";
+      const approve = document.createElement("button");
+      approve.className = "btn primary small";
+      approve.textContent = "تأیید و افزودن به بانک مشترک";
+      const reject = document.createElement("button");
+      reject.className = "btn ghost small";
+      reject.textContent = "رد پرونده";
       approve.addEventListener("click", async () => {
-        const finalDiagnosis = prompt("تشخیص نهایی (در صورت نیاز اصلاح کنید):", c.diagnosis);
-        if (finalDiagnosis === null) return;
-        const finalNote = prompt("یادداشت بررسی (اختیاری):", "") || "";
-        try { await SYNC.reviewCase(c.id, "approve", finalDiagnosis.trim(), finalNote); alert("پرونده تأیید و به دیتاست مرکزی اضافه شد."); loadAdminReviews(); }
-        catch (err) { alert(err.message); }
+        const diagnosis = prompt("تشخیص نهایی (در صورت نیاز اصلاح کنید):", c.diagnosis);
+        if (diagnosis === null || !diagnosis.trim()) return;
+        const reviewNote = prompt("یادداشت مدیر (اختیاری):", "") || "";
+        approve.disabled = true;
+        try {
+          await SYNC.reviewCase(c.id, "approve", diagnosis.trim(), reviewNote);
+          await loadAdminReviews();
+        } catch (err) {
+          approve.disabled = false;
+          alert("تأیید پرونده ناموفق بود: " + err.message);
+        }
       });
       reject.addEventListener("click", async () => {
-        const reason = prompt("دلیل رد پرونده:", ""); if (reason === null) return;
-        try { await SYNC.reviewCase(c.id, "reject", "", reason); alert("پرونده رد شد."); loadAdminReviews(); }
-        catch (err) { alert(err.message); }
+        const reason = prompt("دلیل رد پرونده:", "");
+        if (reason === null) return;
+        reject.disabled = true;
+        try {
+          await SYNC.reviewCase(c.id, "reject", "", reason);
+          await loadAdminReviews();
+        } catch (err) {
+          reject.disabled = false;
+          alert("رد پرونده ناموفق بود: " + err.message);
+        }
       });
-      actions.append(approve, reject); card.append(img, info, actions); list.appendChild(card);
+      actions.append(approve, reject);
+      card.append(image, info, actions);
+      list.appendChild(card);
     });
-  } catch (err) { status.textContent = err.message; list.textContent = ""; }
+  } catch (err) {
+    status.textContent = err.message;
+    list.textContent = "";
+  }
 }
 
 async function loadHistory() {
   $("histList").innerHTML = `<p class="hint">در حال دریافت...</p>`;
   showStep("step-history");
   try {
-    const [visits, stats] = await Promise.all([SYNC.fetchVisits(50), SYNC.fetchStats()]);
-    $("histStats").textContent = `${fa(stats.total)} عکس برچسب‌دار در دیتاست مرکزی (${Object.entries(stats.by_crop || {}).map(([c, n]) => CROPS[c] + ": " + fa(n)).join(" · ") || "—"})`;
+    const visits = await SYNC.fetchVisits(50);
+    $("histStats").textContent = `${fa(visits.length)} بازدید اخیر ثبت‌شده در حساب شما`;
     $("histList").innerHTML = visits.length ? visits.map(v => `
       <div class="ds-item">
         <div class="ds-info">
-          <strong>${v.gh_name || "— بدون نام —"}</strong>
-          <span class="hint">${CROPS[v.crop] || v.crop} · ${STAGES[v.stage] || v.stage} · ${new Date(v.created * 1000).toLocaleDateString("fa-IR")}</span>
-          <span class="hint">${(v.diagnoses || []).slice(0, 2).map(d => d.name).join("، ") || "—"}</span>
+          <strong>${htmlSafe(v.gh_name || "— بدون نام —")}</strong>
+          <span class="hint">${htmlSafe(CROPS[v.crop] || v.crop)} · ${htmlSafe(STAGES[v.stage] || v.stage)} · ${new Date(v.created * 1000).toLocaleDateString("fa-IR")}</span>
+          <span class="hint">${htmlSafe((v.diagnoses || []).slice(0, 2).map(d => d.name).join("، ") || "—")}</span>
         </div>
-        <span class="conf">EC ${v.env?.ec || "—"} · pH ${v.env?.ph || "—"}</span>
+        <span class="conf">EC ${htmlSafe(v.env?.ec || "—")} · pH ${htmlSafe(v.env?.ph || "—")}</span>
       </div>`).join("") : `<div class="card empty">هنوز بازدیدی همگام نشده است.</div>`;
   } catch (e) {
-    $("histList").innerHTML = `<div class="card env-note">${e.message}</div>`;
+    $("histList").innerHTML = `<div class="card env-note">${htmlSafe(e.message)}</div>`;
   }
 }
 $("histBack").addEventListener("click", () => showStep("step-setup"));
@@ -470,9 +561,9 @@ $("syncBtn").addEventListener("click", async () => {
   btn.disabled = true; btn.textContent = "⏳ در حال ارسال...";
   try {
     const r = await SYNC.push();
-    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید و ${r.pushedD} عکس به سرور رفت.`);
+    alert(`همگام‌سازی انجام شد: ${r.pushedV} بازدید و ${r.pushedCases} پرونده برای بررسی مدیر ارسال شد.`);
   } catch (e) { alert("همگام‌سازی ناموفق: " + e.message); }
-  btn.textContent = "⬆ ارسال صف به سرور";
+  btn.textContent = "⬆ ارسال سوابق و پرونده‌ها";
   SYNC.renderStatus();
 });
 

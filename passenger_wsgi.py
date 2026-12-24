@@ -1,5 +1,4 @@
-# فایل ورودی برای اجرای برنامه زیر cPanel (Passenger)
-# در سی‌پنل: Setup Python App → Application startup file = passenger_wsgi.py
+# ورودی cPanel Passenger؛ FastAPI از نوع ASGI است و به مبدل نیاز دارد.
 import os
 import sys
 
@@ -7,10 +6,9 @@ BASE = os.path.dirname(__file__)
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
-from server import app  # noqa: E402
+from a2wsgi import ASGIMiddleware
+from server import app, setup_admin
 
-try:
-    # اگر Passenger این هاست از ASGI مستقیم پشتیبانی کند همین کافی است
-    application = app
-except Exception:
-    application = app
+# Passenger رابط lifespan مربوط به ASGI را اجرا نمی‌کند؛ مدیر را صریحاً آماده می‌کنیم.
+setup_admin()
+application = ASGIMiddleware(app)

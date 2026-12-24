@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>دستیار کارشناس — تشخیص عارضه‌های گلخانه</title>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <header class="appbar">
@@ -15,13 +15,18 @@
       <p class="sub" id="appSub">ابتدا محصول را انتخاب کنید</p>
     </div>
   </div>
-  <button id="cropBadge" class="badge-crop" hidden title="تغییر محصول"></button>
+  <div class="brand-tag">نسخه تخصصی کارشناس</div><button id="cropBadge" class="badge-crop" hidden title="تغییر محصول"></button>
 </header>
 
 <main id="app">
 
   <!-- دروازه ورود: انتخاب محصول -->
   <section id="step-crop" class="step active">
+    <section class="welcome-hero">
+      <div class="hero-copy"><span class="eyebrow" lang="en" dir="ltr">GREENHOUSE DIAGNOSTIC ASSISTANT</span><h2>از مشاهده علائم تا تشخیص مستند</h2><p>ابزار تخصصی پشتیبان تصمیم برای ارزیابی نارسایی‌های تغذیه‌ای، تنش‌های محیطی، مشکلات ریشه، آفات و بیماری‌های گلخانه‌ای.</p><div class="hero-points"><span>تحلیل افتراقی</span><span>ارزیابی ریشه و تغذیه</span><span>گزارش بازدید</span></div></div>
+      <div class="hero-mark" aria-label="لوگوی طلایی شرکت پیوندگستر پارسان"><img class="hero-company-logo" src="assets/company-logo.webp" alt="لوگوی طلایی شرکت پیوندگستر پارسان"></div>
+    </section>
+    <div class="section-kicker">شروع ارزیابی</div>
     <h2 class="step-title">محصول هدف این بازدید کدام است؟</h2>
     <p class="hint">پایگاه دانش فقط برای همین محصول فعال می‌شود — علائم، عارضه‌ها و توصیه‌ها همگی اختصاصی همین محصول نمایش داده خواهند شد.</p>
     <div class="crop-grid">
@@ -66,42 +71,32 @@
         </div>
       </div>
       <details class="ai-settings">
-        <summary>⚙ تنظیمات هوش مصنوعی (کلید API)</summary>
-        <div class="field">
-          <span>سرویس</span>
-          <select id="aiProvider">
-            <option value="openai">ChatGPT (OpenAI)</option>
-            <option value="gemini">Gemini گوگل</option>
-            <option value="custom">سرویس سفارشی سازگار با OpenAI</option>
-          </select>
+        <summary>⚙ تنظیمات هوش مصنوعی (اتصال امن از طریق سرور)</summary>
+        
+        <div class="field"><span>سرویس و کلید API</span>
+          <p class="hint">کلید API هرگز در مرورگر وارد نمی‌شود. مدیر فنی باید آن را در متغیرهای محرمانه سرور تنظیم کند.</p>
+        <div class="ai-connection"><span class="status-dot" aria-hidden="true"></span><span id="aiServerConfigStatus">آدرس API را وارد و اتصال را بررسی کنید.</span></div>
         </div>
-        <label class="field"><span>کلید API</span>
-          <input id="aiKey" type="password" placeholder="sk-... یا کلید Gemini">
-        </label>
-        <label class="field" id="aiBaseUrlWrap" hidden><span>آدرس پایه سرویس (مثلاً https://.../v1)</span>
-          <input id="aiBaseUrl" type="url" placeholder="https://example.com/v1">
-        </label>
-        <label class="field"><span>نام مدل (اختیاری — خالی = پیش‌فرض)</span>
-          <input id="aiModel" type="text" placeholder="خالی = خودکار (بهترین مدل فعلی)">
-        </label>
         <div class="field"><span>کیفیت تحلیل عکس</span>
           <div class="chips">
-            <button class="chip" id="qLow" type="button">اقتصادی (ارزان‌تر)</button>
+            <button class="chip" id="qLow" type="button">اقتصادی (کم‌هزینه‌تر)</button>
             <button class="chip" id="qHigh" type="button">دقیق</button>
           </div>
         </div>
         <p class="hint" id="aiUsageNote"></p>
         <div class="row">
-          <button class="btn ghost grow" id="aiSaveCfg" type="button">ذخیره تنظیمات</button>
-          <button class="btn ghost grow" id="aiClearCfg" type="button">حذف کلید از این دستگاه</button>
+          <button class="btn ghost grow" id="aiSaveCfg" type="button">ذخیره کیفیت تحلیل</button>
+          <button class="btn ghost grow" id="aiClearCfg" type="button">بازنشانی تنظیمات محلی</button>
         </div>
-        <p class="hint">کلید فقط روی همین گوشی ذخیره می‌شود (localStorage) و به هیچ سروری جز خود سرویس فرستاده نمی‌شود. هر تحلیل هزینه‌ی کوچکی روی حساب شما دارد.</p>
+        <p class="hint">کلیدهای ذخیره‌شده در نسخه‌های قدیمی، هنگام بارگذاری تنظیمات از حافظه این مرورگر پاک می‌شوند. هر تحلیل از نشست کاربری شما عبور می‌کند و سرور به سرویس هوش مصنوعی متصل می‌شود.</p>
       </details>
       <button class="btn ghost block" id="dsBtn">📚 کتابخانه‌ی آموزشی (عکس‌های کارشناسی‌شده)</button>
       <details class="ai-settings">
         <summary>☁ حساب سرور و همگام‌سازی</summary>
         <label class="field"><span>آدرس سرور (اختیاری)</span>
-          <input id="srvUrl" type="url" placeholder="https://myhost.example.com">
+          <input id="srvUrl" type="url" placeholder="https://api.example.com" autocomplete="url">
+          <small class="hint">آدرس اصلی API را وارد کنید؛ بدون افزودن ‎/api‎. نسخه GitHub Pages به‌تنهایی سرور پردازش ندارد.</small>
+          <div class="row"><button class="btn ghost grow" id="saveApiUrl" type="button">ذخیره آدرس API</button><button class="btn ghost grow" id="checkApiBtn" type="button">بررسی اتصال</button></div>
         </label>
         <div id="srvLoginBox">
           <div class="grid2">
@@ -117,14 +112,18 @@
           <p class="hint on" id="srvWho"></p>
           <div class="row">
             <button class="btn ghost grow" id="srvHistory" type="button">تاریخچه بازدیدها</button>
-            <button class="btn ghost grow" id="adminReviewBtn" type="button" hidden>بررسی پرونده‌های کارشناسان</button>
             <button class="btn ghost grow" id="srvLogout" type="button">خروج از حساب</button>
           </div>
+          <button class="btn primary block" id="adminReviewBtn" type="button" hidden>پرونده‌های نیازمند تأیید مدیر</button>
+          <div id="adminReviewPanel" class="card" hidden>
+            <h3>بررسی پرونده‌های کارشناسان</h3>
+            <p class="hint" id="adminReviewStatus"></p>
+            <div id="adminReviewList"></div>
+          </div>
         </div>
-        <div id="adminReviewPanel" class="card" hidden><h3>پرونده‌های در انتظار تأیید</h3><p class="hint" id="adminReviewStatus"></p><div id="adminReviewList"></div></div>
         <p class="hint" id="syncStatus"></p>
-        <button class="btn primary block" id="syncBtn" type="button">⬆ ارسال صف به سرور</button>
-        <p class="hint">بازدیدها و دیتاست حتی بدون اینترنت ثبت می‌شوند و در صف می‌مانند؛ با اتصال، یک‌جا ارسال می‌شوند. داده‌های محلی پاک نمی‌شوند.</p>
+        <button class="btn primary block" id="syncBtn" type="button">⬆ ارسال سوابق و پرونده‌ها</button>
+        <p class="hint">سوابق بازدید حتی بدون اینترنت روی همین دستگاه ذخیره می‌شوند و پس از اتصال، در صورت ورود به حساب سرور همگام‌سازی خواهند شد.</p>
       </details>
       <button class="btn primary block" id="toStep2">ادامه ← ثبت شرایط محیطی</button>
     </div>
@@ -143,7 +142,7 @@
   <!-- کتابخانه‌ی آموزشی / دیتاست -->
   <section id="step-ds" class="step">
     <h2 class="step-title">📚 کتابخانه‌ی آموزشی</h2>
-    <p class="hint">عکس و تشخیص را ارسال کنید؛ پس از تأیید مدیر سامانه وارد دیتاست معتبر و مشترک می‌شود. موارد ثبت‌شده در این دستگاه به‌تنهایی دیتاست مرکزی محسوب نمی‌شوند. محصول و مرحله‌ی رشد فعال در این صفحه، برچسب عکس‌ها می‌شود؛ اگر محصول فعال ندارید، اول از صفحه‌ی اصلی انتخابش کنید.</p>
+    <p class="hint">عکس‌های نمونه را همراه با تشخیص کارشناسی‌شده در کتابخانه آموزشی همین دستگاه ذخیره کنید. این نمونه‌ها برای مرور و آموزش کارشناس هستند و به‌صورت خودکار مبنای تشخیص قطعی قرار نمی‌گیرند. محصول و مرحله رشد فعال، به هر نمونه برچسب می‌زند.</p>
     <div class="card">
       <h3 style="font-size:15px;margin-bottom:8px">افزودن عکس</h3>
       <input type="file" id="dsPhoto" accept="image/*" multiple hidden>
@@ -158,7 +157,7 @@
       <label class="field"><span>یادداشت (اختیاری)</span>
         <input id="dsNote" type="text" placeholder="مثلاً: گلخانه شماره ۲، آلودگی در کانون ورودی">
       </label>
-      <button class="btn primary block" id="dsSave" type="button">ارسال برای تأیید مدیر</button>
+      <button class="btn primary block" id="dsSave" type="button">ذخیره نمونه در کتابخانه آموزشی</button>
     </div>
     <div class="card">
       <div class="row" style="margin:0">
@@ -169,7 +168,6 @@
       </div>
       <p class="hint" id="dsCount"></p>
     </div>
-    <div class="card"><h3>بانک معتبر مشترک</h3><p class="hint">این بخش فقط پرونده‌هایی را نشان می‌دهد که مدیر سامانه تأیید کرده است.</p><div id="dsCentralList"></div></div>
     <div id="dsList"></div>
     <div class="row sticky-actions">
       <button class="btn ghost grow" id="dsBack">→ بازگشت</button>
@@ -184,8 +182,22 @@
         <label class="field"><span>دمای روز (°C)</span><input id="tempDay" type="number" inputmode="decimal" placeholder="۲۴"></label>
         <label class="field"><span>دمای شب (°C)</span><input id="tempNight" type="number" inputmode="decimal" placeholder="۱۸"></label>
         <label class="field"><span>رطوبت نسبی (٪)</span><input id="humidity" type="number" inputmode="numeric" placeholder="۶۵"></label>
-        <label class="field"><span>EC محلول غذایی</span><input id="ec" type="number" step="0.1" inputmode="decimal" placeholder="۲.۵"></label>
-        <label class="field"><span>pH محلول / خاک</span><input id="ph" type="number" step="0.1" inputmode="decimal" placeholder="۶.۵"></label>
+        <label class="field"><span>EC محلول غذایی ورودی (dS/m)</span><input id="ec" type="number" step="0.1" inputmode="decimal" placeholder="۲.۵"></label>
+        <label class="field"><span>pH محلول غذایی ورودی</span><input id="ph" type="number" step="0.1" inputmode="decimal" placeholder="۵.۸"></label>
+        <label class="field"><span>EC زه‌آب / زهکش (dS/m)</span><input id="ecDrain" type="number" step="0.1" inputmode="decimal" placeholder="۳.۰"></label>
+        <label class="field"><span>pH زه‌آب</span><input id="phDrain" type="number" step="0.1" inputmode="decimal" placeholder="۶.۲"></label>
+        <label class="field"><span>EC آب خام (dS/m)</span><input id="ecWater" type="number" step="0.1" inputmode="decimal" placeholder="۰.۵"></label>
+        <label class="field"><span>درصد زه‌آب (٪)</span><input id="drainagePct" type="number" step="1" inputmode="numeric" placeholder="۲۰"></label>
+        <label class="field"><span>تعداد نوبت آبیاری در روز</span><input id="irrigations" type="number" step="1" inputmode="numeric" placeholder="۸"></label>
+        <label class="field"><span>بستر کشت</span>
+          <select id="substrate">
+            <option value="">انتخاب نشده</option>
+            <option value="coco_perlite">کوکوپیت / پرلیت</option>
+            <option value="rockwool">راک‌وول</option>
+            <option value="soil">خاک</option>
+            <option value="other">سایر</option>
+          </select>
+        </label>
         <label class="field"><span>وضعیت تهویه</span>
           <select id="ventilation">
             <option value="ok">مطلوب</option>
@@ -209,13 +221,13 @@
 
     <div class="card photo-card">
       <h3>📷 عکس بوته یا برگ مشکل‌دار</h3>
-      <p class="hint">عکس را بارگذاری کنید تا الگوهای رنگی (زردی، لکه، پودر سفید، سوختگی) تحلیل شود و عارضه‌های محتمل پیشنهاد گردد. عکس در گزارش ذخیره می‌شود.</p>
+      <p class="hint">عکس را همراه با علائم و اطلاعات محلول غذایی و زه‌آب بررسی می‌کنیم. تحلیل تصویری به‌تنهایی تشخیص قطعی محسوب نمی‌شود.</p>
       <input type="file" id="photoInput" accept="image/*" multiple hidden>
       <div class="photo-actions">
         <button class="btn ghost" id="photoBtn" type="button">انتخاب عکس از گالری / دوربین</button>
         <button class="btn primary" id="aiAnalyzeBtn" type="button">🤖 تحلیل با هوش مصنوعی</button>
       </div>
-      <p class="hint" id="aiStatus"></p>
+      <div class="ai-status-panel"><span class="status-dot"></span><p class="hint" id="aiStatus">ابتدا اتصال API و حساب کاربری را بررسی کنید.</p></div>
       <div id="aiResult"></div>
       <div id="photoStrip"></div>
     </div>
@@ -260,18 +272,18 @@
 </main>
 
 <footer class="footer">
-  <p>نسخه‌ی اولیه (MVP) — موتور قاعده‌محور. پایگاه دانش قابل ویرایش در <code>data.js</code>.</p>
+  <p>دستیار تخصصی ارزیابی سلامت گیاه در گلخانه · ابزار پشتیبان تصمیم کارشناس. پایگاه دانش در <code>data.js</code>.</p>
 </footer>
 
-<script src="data.js?v=14"></script>
-<script src="extra-kb.js?v=14"></script>
-<script src="pest-kb.js?v=14"></script>
-<script src="disease-kb.js?v=14"></script>
-<script src="clarify.js?v=14"></script>
-<script src="photo-analyze.js?v=14"></script>
-<script src="ai-analyze.js?v=14"></script>
-<script src="sync.js?v=14"></script>
-<script src="script.js?v=14"></script>
-<script src="dataset.js?v=14"></script>
+<script src="data.js?v=20"></script>
+<script src="extra-kb.js?v=20"></script>
+<script src="pest-kb.js?v=20"></script>
+<script src="disease-kb.js?v=20"></script>
+<script src="clarify.js?v=20"></script>
+<script src="photo-analyze.js?v=20"></script>
+<script src="ai-analyze.js?v=20"></script>
+<script src="sync.js?v=20"></script>
+<script src="script.js?v=20"></script>
+<script src="dataset.js?v=20"></script>
 </body>
 </html>
