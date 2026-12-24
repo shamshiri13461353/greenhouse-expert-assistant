@@ -223,7 +223,7 @@ const AI = {
         btn.textContent = "در حال ثبت...";
         try {
           await AI.confirmExpert(dg);
-          btn.textContent = "✓ به‌عنوان تشخیص منتخب ثبت شد";
+          btn.textContent = "✓ انتخاب شد؛ پرونده در صف ارسال برای مدیر است";
         } catch (err) {
           btn.disabled = false;
           btn.textContent = "انتخاب این تشخیص";
@@ -234,9 +234,17 @@ const AI = {
   },
 
   async confirmExpert(dg) {
-    // انتخاب کارشناس به‌عنوان یک فرضیه مستقل ثبت می‌شود؛ هیچ علامت مشاهده‌نشده‌ای خودکار تیک نمی‌خورد.
+    // انتخاب کارشناس باید صریح باشد؛ فقط پس از آن تصویر و تحلیل وارد صف پرونده می‌شوند.
     const name = String(dg.name || "").trim();
     if (!name) throw new Error("نام تشخیص در پاسخ هوش مصنوعی خالی است.");
+    if (!PHOTO.files.length) throw new Error("تصویر بازدید در دسترس نیست؛ لطفاً دوباره عکس را انتخاب کنید.");
+    if (!SYNC.token()) throw new Error("برای ثبت پرونده در بانک مشترک ابتدا وارد حساب سرور شوید.");
+
+    const imagePayloads = await Promise.all(PHOTO.files.slice(0, 3).map(pf => AI.toDataURL(pf.url)));
+    const imageDataUrls = imagePayloads.map(value => "data:image/jpeg;base64," + value);
+    const totalBytes = imagePayloads.reduce((sum, value) => sum + value.length, 0);
+    if (totalBytes > 15_000_000) throw new Error("حجم مجموع تصاویر برای ارسال پرونده زیاد است؛ تعداد یا وضوح عکس‌ها را کاهش دهید.");
+
     const categoryMap = {
       "تغذیه‌ای": "تغذیه‌ای", "شوری": "تغذیه‌ای", "ریشه‌ای": "فیزیولوژیک",
       "آفت": "آفت", "بیماری": "بیماری", "اقلیمی": "اقلیمی",
@@ -255,6 +263,23 @@ const AI = {
       conf: Math.max(0, Math.min(100, Number(dg.confidence) || 0)),
       source: "ai",
     };
+    const rawAI = {
+      analysis: AI.currentResult?.data || {},
+      selected_diagnosis: dg,
+      provider: AI.currentResult?.provider || AI.serverStatus?.provider || "",
+      model: AI.currentResult?.model || AI.serverStatus?.model || "",
+      additional_images: imageDataUrls.slice(1),
+    };
+    SYNC.addCase({
+      client_uid: "ai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+      crop: state.crop,
+      stage: state.stage || "",
+      diagnosis: name,
+      note: state.ghName ? "گلخانه: " + state.ghName : "",
+      image: imageDataUrls[0],
+      raw_ai: rawAI,
+    });
+
     state.aiConfirmed = state.aiConfirmed.filter(x => x.dis.name.trim().toLowerCase() !== name.toLowerCase());
     state.aiConfirmed.push(item);
     const labels = JSON.parse(localStorage.getItem("ai_labels") || "[]");
@@ -264,6 +289,7 @@ const AI = {
       image_count: PHOTO.files.length,
       ai_diagnosis: name,
       confirmed_by: "کارشناس",
+      sync_status: "pending",
     });
     localStorage.setItem("ai_labels", JSON.stringify(labels.slice(-100)));
   },
