@@ -322,8 +322,8 @@ try {
         $ai=ai_config(); if (!$ai) fail('سرویس هوش مصنوعی روی سرور پیکربندی نشده است.',503);
         $calls=max(1,min((int)cfg('ai_max_calls_per_hour',20),1000)); $imageLimit=max(1,min((int)cfg('ai_max_images_per_hour',60),3000)); $pdo=db(); $pdo->beginTransaction();
         $q=$pdo->prepare("SELECT * FROM ai_usage_limits WHERE user_id=? FOR UPDATE"); $q->execute([$u['id']]); $usage=$q->fetch();
-        if (!$usage || $now-(int)$usage['window_start']>=3600) { $usedCalls=0;$usedImages=0;$window=$now; } else { $usedCalls=(int)$usage['calls'];$usedImages=(int)$usage['images'];$window=(int)$usage['window_start']; }
-        $now=now_ts(); $over=$usedCalls >= $calls || $usedImages+count($images)>$imageLimit;
+        $now=now_ts();
+        if (!$usage || $now-(int)$usage['window_start']>=3600) { $usedCalls=0;$usedImages=0;$window=$now; } else { $usedCalls=(int)$usage['calls'];$usedImages=(int)$usage['images'];$window=(int)$usage['window_start']; } $over=$usedCalls >= $calls || $usedImages+count($images)>$imageLimit;
         if ($over) { $pdo->rollBack(); fail('سقف تحلیل هوش مصنوعی این حساب در یک ساعت گذشته تکمیل شده است.',429); }
         $pdo->prepare("INSERT INTO ai_usage_limits(user_id,window_start,calls,images) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE window_start=VALUES(window_start),calls=VALUES(calls),images=VALUES(images)")->execute([$u['id'],$window,$usedCalls+1,$usedImages+count($images)]);
         $pdo->commit();
