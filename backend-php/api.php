@@ -452,9 +452,12 @@ try {
             if (!is_array($extraImages) || count($extraImages)>2) fail('تعداد تصاویر تکمیلی نامعتبر است.',422);
             $extraBytes=0;
             foreach ($extraImages as $extraImage) {
-                if (!is_string($extraImage) || strlen($extraImage)<40 || strlen($extraImage)>6000000 || !preg_match('/^[A-Za-z0-9+\\/]+={0,2}$/D',$extraImage)) fail('تصویر تکمیلی معتبر نیست.',422);
-                $decodedExtra=base64_decode($extraImage,true);
+                if (!is_string($extraImage) || strlen($extraImage)<60 || strlen($extraImage)>6000000 || !preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$#i',$extraImage,$extraParts)) fail('تصویر تکمیلی معتبر نیست.',422);
+                $decodedExtra=base64_decode($extraParts[2],true);
                 if ($decodedExtra===false || strlen($decodedExtra)>4500000) fail('حجم تصویر تکمیلی بیش از حد مجاز است.',422);
+                $extraInfo=@getimagesizefromstring($decodedExtra);
+                $extraMime=['jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][strtolower($extraParts[1])]??'';
+                if (!$extraInfo || ($extraInfo['mime']??'')!==$extraMime || (int)$extraInfo[0]<1 || (int)$extraInfo[1]<1 || (int)$extraInfo[0]>12000 || (int)$extraInfo[1]>12000 || (int)$extraInfo[0]*(int)$extraInfo[1]>40000000) fail('محتوای تصویر تکمیلی یا ابعاد آن معتبر نیست.',422);
                 $extraBytes+=strlen($extraImage);
             }
             if ($extraBytes>15000000 || strlen(json_string($raw))>16000000) fail('حجم تحلیل یا تصاویر تکمیلی بیش از حد مجاز است.',422);
