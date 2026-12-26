@@ -499,9 +499,12 @@ try {
         json_out(['total'=>$total,'by_crop'=>(object)$by,'pending'=>$pending]);
     }
     if ($method==='GET' && $uri==='/api/dataset') {
+        // The shared dataset is a learning corpus, not a case-management export.
+        // Keep only fields needed for matching approved examples; never expose
+        // submitter notes or full AI metadata (which may contain contextual details).
         auth_user();$limit=max(1,min((int)($_GET['limit']??100),500));
-        $q=db()->query("SELECT id,crop,stage,diagnosis,note,image,raw_ai,created FROM dataset ORDER BY created DESC LIMIT ".$limit);$rows=$q->fetchAll();
-        foreach($rows as &$r){$r['id']=(int)$r['id'];$r['raw_ai']=json_decode($r['raw_ai'],true)?:new stdClass();$r['created']=(int)$r['created'];}unset($r);
+        $q=db()->query("SELECT id,crop,stage,diagnosis,image,created FROM dataset ORDER BY created DESC LIMIT ".$limit);$rows=$q->fetchAll();
+        foreach($rows as &$r){$r['id']=(int)$r['id'];$r['created']=(int)$r['created'];}unset($r);
         json_out($rows);
     }
     if ($method==='DELETE' && preg_match('#^/api/dataset/(.+)$#',$uri,$m)) {
