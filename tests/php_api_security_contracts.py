@@ -38,6 +38,15 @@ select_match = re.search(r'SELECT\s+(.+?)\s+FROM\s+dataset', dataset, re.I | re.
 public_columns = {column.strip().lower() for column in select_match.group(1).split(",")} if select_match else set()
 check("public dataset excludes free-form note and raw AI", bool(select_match) and public_columns == {"id", "crop", "stage", "diagnosis", "image", "created"} and "raw_ai" not in public_columns and "note" not in public_columns)
 check("dataset has one insertion site, inside review approval", source.count("INSERT INTO dataset(") + source.count("INSERT IGNORE INTO dataset(") == 1 and "INSERT IGNORE INTO dataset(" in review)
+login = route_block("if ($method==='POST' && $uri==='/api/login')", ["if ($method==='POST' && $uri==='/api/logout')"])
+logout = route_block("if ($method==='POST' && $uri==='/api/logout')", ["if ($method==='GET' && $uri==='/api/ai/status')"])
+auth = route_block("function auth_user(): array", ["function require_admin"])
+
+check("session lookup rejects revoked and expired tokens", "s.revoked IS NULL" in auth and "s.expires>?" in auth)
+check("login stores only token hash with bounded expiry", "hash('sha256',$token)" in login and "INSERT INTO sessions(token_hash,user_id,created,expires)" in login and "$ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000))" in login)
+check("login response returns expiry and database role, not requested role", "'expires_at'=>$expires" in login and "'role'=>$row['role']" in login and "$d['role']" not in login)
+check("logout revokes only the authenticated user's active token", "auth_user()" in logout and "SET revoked=?" in logout and "token_hash=? AND user_id=? AND revoked IS NULL" in logout)
+
 
 failed = [label for label, ok in checks if not ok]
 for label, ok in checks:
