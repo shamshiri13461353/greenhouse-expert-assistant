@@ -27,3 +27,5 @@ jobs:
           while IFS= read -r -d '' file; do
             php -l "$file"
           done < <(find backend-php public -type f -name '*.php' -print0)
+      - name: Check PHP API security contracts
+        run: python3 tests/php_api_security_contracts.py
