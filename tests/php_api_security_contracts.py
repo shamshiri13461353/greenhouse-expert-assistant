@@ -49,6 +49,7 @@ check("logout revokes only the authenticated user's active token", "auth_user()"
 submission = route_block("if ($method==='POST' && $uri==='/api/cases/submit')", ["if ($method==='GET' && $uri==='/api/admin/cases/pending')"])
 check("case image bytes must match declared JPEG PNG or WebP MIME", "getimagesizefromstring($imageBytes)" in submission and "$imageInfo['mime']??'')!==$expectedMime" in submission)
 check("case image dimensions and pixel count are bounded", "(int)$imageInfo[0]>12000" in submission and "(int)$imageInfo[1]>12000" in submission and ">40000000" in submission)
+check("additional case images accept frontend data URLs and verify image bytes", "data:image/(jpeg|png|webp);base64," in submission and "getimagesizefromstring($decodedExtra)" in submission and "$extraInfo['mime']??'')!==$extraMime" in submission)
 
 
 
