@@ -46,6 +46,10 @@ check("session lookup rejects revoked and expired tokens", "s.revoked IS NULL" i
 check("login stores only token hash with bounded expiry", "hash('sha256',$token)" in login and "INSERT INTO sessions(token_hash,user_id,created,expires)" in login and "$ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000))" in login)
 check("login response returns expiry and database role, not requested role", "'expires_at'=>$expires" in login and "'role'=>$row['role']" in login and "$d['role']" not in login)
 check("logout revokes only the authenticated user's active token", "auth_user()" in logout and "SET revoked=?" in logout and "token_hash=? AND user_id=? AND revoked IS NULL" in logout)
+submission = route_block("if ($method==='POST' && $uri==='/api/cases/submit')", ["if ($method==='GET' && $uri==='/api/admin/cases/pending')"])
+check("case image bytes must match declared JPEG PNG or WebP MIME", "getimagesizefromstring($imageBytes)" in submission and "$imageInfo['mime']??'')!==$expectedMime" in submission)
+check("case image dimensions and pixel count are bounded", "(int)$imageInfo[0]>12000" in submission and "(int)$imageInfo[1]>12000" in submission and ">40000000" in submission)
+
 
 
 failed = [label for label, ok in checks if not ok]
