@@ -34,7 +34,7 @@ check("case review requires admin before reading request", "auth_user();require_
 check("dataset deletion route requires admin", "require_admin($u)" in delete)
 check("registration assigns expert role server-side", "'expert'" in register and "role" in register)
 check("direct dataset sync is forbidden", "ثبت مستقیم دیتاست غیرفعال است" in source and "fail(" in source[source.find("if ($method==='POST' && $uri==='/api/dataset/sync')"):])
-select_match = re.search(r'SELECT\\s+(.+?)\\s+FROM\\s+dataset', dataset, re.I | re.S)
+select_match = re.search(r'SELECT\s+(.+?)\s+FROM\s+dataset', dataset, re.I | re.S)
 public_columns = {column.strip().lower() for column in select_match.group(1).split(",")} if select_match else set()
 check("public dataset excludes free-form note and raw AI", bool(select_match) and public_columns == {"id", "crop", "stage", "diagnosis", "image", "created"} and "raw_ai" not in public_columns and "note" not in public_columns)
 check("dataset has one insertion site, inside review approval", source.count("INSERT INTO dataset(") + source.count("INSERT IGNORE INTO dataset(") == 1 and "INSERT IGNORE INTO dataset(" in review)
