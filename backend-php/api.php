@@ -443,6 +443,10 @@ try {
             if (!is_string($image) || strlen($image)<40 || strlen($image)>6000000 || !preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$#i',$image,$imageParts)) fail('تصویر پرونده معتبر نیست.',422);
             $imageBytes=base64_decode($imageParts[2],true);
             if ($imageBytes===false || strlen($imageBytes)>4500000) fail('حجم یا کدگذاری تصویر معتبر نیست.',422);
+            // Validate actual image bytes; never trust the MIME label supplied by the browser.
+            $imageInfo=@getimagesizefromstring($imageBytes);
+            $expectedMime=['jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][strtolower($imageParts[1])]??'';
+            if (!$imageInfo || ($imageInfo['mime']??'')!==$expectedMime || (int)$imageInfo[0]<1 || (int)$imageInfo[1]<1 || (int)$imageInfo[0]>12000 || (int)$imageInfo[1]>12000 || (int)$imageInfo[0]*(int)$imageInfo[1]>40000000) fail('محتوای تصویر یا ابعاد آن معتبر نیست.',422);
             $raw=$v['raw_ai']??[];if(!is_array($raw)) fail('داده تحلیل هوش مصنوعی نامعتبر است.',422);
             $extraImages=$raw['additional_images']??[];
             if (!is_array($extraImages) || count($extraImages)>2) fail('تعداد تصاویر تکمیلی نامعتبر است.',422);
