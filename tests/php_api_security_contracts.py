@@ -25,7 +25,7 @@ def route_block(route, next_route_markers=()):
 
 pending = route_block("if ($method==='GET' && $uri==='/api/admin/cases/pending')", ["if ($method==='POST' && preg_match('#^/api/admin/cases/"])
 review = route_block("if ($method==='POST' && preg_match('#^/api/admin/cases/([0-9]+)/review$#'", ["if ($method==='POST' && $uri==='/api/dataset/sync')"])
-delete = route_block("if ($method==='DELETE' && preg_match('#^/api/dataset/"])
+delete = route_block("if ($method==='DELETE' && preg_match('#^/api/dataset/")
 dataset = route_block("if ($method==='GET' && $uri==='/api/dataset')", ["if ($method==='DELETE' && preg_match('#^/api/dataset/"])
 register = route_block("if ($method==='POST' && $uri==='/api/register')", ["if ($method==='POST' && $uri==='/api/login')"])
 
