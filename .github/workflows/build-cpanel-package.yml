@@ -2,7 +2,7 @@ name: Build PHP + MariaDB cPanel package
 
 on:
   push:
-    branches: ["port/**"]
+    branches: ["port/**", "fix/gisoo-vision-usage-recovery"]
     paths:
       - "backend-php/**"
       - "public/**"

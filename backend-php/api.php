@@ -230,8 +230,9 @@ function ai_config(): ?array {
 }
 function http_post_json(string $url, array $headers, array $payload): array {
     $body=json_string($payload);
+    $response=''; $statusLine='';
     if (function_exists('curl_init')) {
-        $ch=curl_init($url); $response=''; $tooLarge=false;
+        $ch=curl_init($url); $tooLarge=false;
         curl_setopt_array($ch,[
           CURLOPT_POST=>true, CURLOPT_POSTFIELDS=>$body, CURLOPT_HTTPHEADER=>$headers,
           CURLOPT_RETURNTRANSFER=>false, CURLOPT_FOLLOWLOCATION=>false,
@@ -242,17 +243,36 @@ function http_post_json(string $url, array $headers, array $payload): array {
           }
         ]);
         $ok=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE); $err=curl_error($ch); curl_close($ch);
-        if ($tooLarge) fail('پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.',502);
-        if ($ok===false) { error_log('DK AI network error: '.$err); fail('ارتباط با سرویس هوش مصنوعی برقرار نشد؛ تنظیمات شبکه سرور را بررسی کنید.',502); }
-        if ($code<200 || $code>=300) fail('سرویس هوش مصنوعی پاسخ خطا داد (HTTP '.$code.').',502);
+        if ($tooLarge) throw new RuntimeException('AI response exceeded size limit.');
+        if ($ok===false) {
+            error_log('DK AI network error: '.substr(preg_replace('/[\\r\\n]+/',' ',$err),0,300));
+            throw new RuntimeException('AI provider network request failed.');
+        }
+        if ($code<200 || $code>=300) {
+            $errorData=json_decode($response,true);
+            $providerMessage=is_array($errorData) ? ($errorData['error']['message']??$errorData['message']??'') : '';
+            if (!is_string($providerMessage)) $providerMessage='';
+            error_log('DK AI upstream HTTP '.$code.($providerMessage!=='' ? ' provider_message='.substr(preg_replace('/[\\r\\n]+/',' ', $providerMessage),0,500) : ''));
+            throw new RuntimeException('AI provider returned HTTP '.$code.'.');
+        }
     } else {
         $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>90,'ignore_errors'=>true,'follow_location'=>0]]);
         $response=@file_get_contents($url,false,$ctx);
-        if ($response===false) fail('ارتباط با سرویس هوش مصنوعی برقرار نشد.',502);
-        if (strlen($response)>2000000) fail('پاسخ سرویس هوش مصنوعی بیش از حد مجاز است.',502);
+        if ($response===false) throw new RuntimeException('AI provider network request failed.');
+        if (strlen($response)>2000000) throw new RuntimeException('AI response exceeded size limit.');
         $statusLine=$http_response_header[0]??'';
-        if (!preg_match('/\s2\d\d\s/',$statusLine)) fail('سرویس هوش مصنوعی پاسخ خطا داد.',502);
+        if (!preg_match('/\\s2\\d\\d\\s/',$statusLine)) {
+            $code=0;
+            if (preg_match('/\\s(\\d{3})\\s/',$statusLine,$m)) $code=(int)$m[1];
+            $errorData=json_decode($response,true);
+            $providerMessage=is_array($errorData) ? ($errorData['error']['message']??$errorData['message']??'') : '';
+            if (!is_string($providerMessage)) $providerMessage='';
+            error_log('DK AI upstream HTTP '.$code.($providerMessage!=='' ? ' provider_message='.substr(preg_replace('/[\\r\\n]+/',' ', $providerMessage),0,500) : ''));
+            throw new RuntimeException('AI provider returned HTTP '.$code.'.');
+        }
     }
+    // A successful HTTP response may still be malformed; do not refund it because
+    // the provider may already have charged for inference.
     $decoded=json_decode($response,true);
     if (!is_array($decoded)) fail('پاسخ سرویس هوش مصنوعی JSON معتبر نبود.',502);
     return $decoded;
@@ -322,7 +342,12 @@ try {
                 $pdo->commit(); fail('نام کاربری یا گذرواژه اشتباه است.',401);
             }
             $pdo->prepare("DELETE FROM login_attempts WHERE identity=?")->execute([$identity]);
-            $token=b64url(random_bytes(32)); $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
+            // Transparently upgrade legacy unsalted SHA-256 password hashes after a successful login.
+            if (!str_starts_with((string)$row['pwhash'], 'pbkdf2$')) {
+                $pdo->prepare("UPDATE users SET pwhash=? WHERE id=?")->execute([password_hash_compat($password),(int)$row['id']]);
+            }
+            $token=b64url(random_bytes(32));
+            $ttl=max(3600,min((int)cfg('session_ttl_seconds',2592000),7776000)); $expires=$now+$ttl;
             $pdo->prepare("DELETE FROM sessions WHERE expires<=? OR revoked IS NOT NULL")->execute([$now]);
             $pdo->prepare("INSERT INTO sessions(token_hash,user_id,created,expires) VALUES(?,?,?,?)")->execute([hash('sha256',$token),$row['id'],$now,$expires]);
             $pdo->commit();
@@ -367,7 +392,18 @@ try {
             $url=$base.'/chat/completions'; $headers=['Content-Type: application/json','Authorization: Bearer '.$ai['key']];
             $payload=['model'=>$model,'messages'=>[['role'=>'user','content'=>$content]],'temperature'=>0.2,'response_format'=>['type'=>'json_object']];
         }
-        $result=http_post_json($url,$headers,$payload);
+        try {
+            $result=http_post_json($url,$headers,$payload);
+        } catch (Throwable $e) {
+            // The reservation protects concurrent requests. Refund it when the provider call itself fails.
+            try {
+                $refund=$pdo->prepare("UPDATE ai_usage_limits SET calls=GREATEST(calls-1,0), images=GREATEST(images-?,0) WHERE user_id=? AND window_start=?");
+                $refund->execute([count($images),$u['id'],$window]);
+            } catch (Throwable $refundError) {
+                error_log('DK AI usage refund failed: '.$refundError->getMessage());
+            }
+            throw $e;
+        }
         $output=$provider==='gemini'?($result['candidates'][0]['content']['parts'][0]['text']??null):($result['choices'][0]['message']['content']??null);
         if (!is_string($output)) fail('پاسخ سرویس هوش مصنوعی ساختار مورد انتظار را نداشت.',502);
         json_out(['text'=>$output,'provider'=>$provider,'model'=>$model]);
@@ -403,8 +439,28 @@ try {
             $uid=validate_string($v['client_uid']??null,1,120,'شناسه پرونده');$crop=validate_string($v['crop']??null,1,80,'محصول');
             $stage=isset($v['stage'])?validate_string($v['stage'],0,80,'مرحله رشد'):'';
             $diagnosis=validate_string($v['diagnosis']??null,1,300,'تشخیص');$note=isset($v['note'])?validate_string($v['note'],0,2000,'یادداشت'):'';
-            $image=$v['image']??'';if(!is_string($image)||strlen($image)<20||strlen($image)>6000000||!preg_match('#^data:image/(jpeg|png|webp);base64,#i',$image)) fail('تصویر پرونده معتبر نیست.',422);
+            $image=$v['image']??'';
+            if (!is_string($image) || strlen($image)<40 || strlen($image)>6000000 || !preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$#i',$image,$imageParts)) fail('تصویر پرونده معتبر نیست.',422);
+            $imageBytes=base64_decode($imageParts[2],true);
+            if ($imageBytes===false || strlen($imageBytes)>4500000) fail('حجم یا کدگذاری تصویر معتبر نیست.',422);
+            // Validate actual image bytes; never trust the MIME label supplied by the browser.
+            $imageInfo=@getimagesizefromstring($imageBytes);
+            $expectedMime=['jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][strtolower($imageParts[1])]??'';
+            if (!$imageInfo || ($imageInfo['mime']??'')!==$expectedMime || (int)$imageInfo[0]<1 || (int)$imageInfo[1]<1 || (int)$imageInfo[0]>12000 || (int)$imageInfo[1]>12000 || (int)$imageInfo[0]*(int)$imageInfo[1]>40000000) fail('محتوای تصویر یا ابعاد آن معتبر نیست.',422);
             $raw=$v['raw_ai']??[];if(!is_array($raw)) fail('داده تحلیل هوش مصنوعی نامعتبر است.',422);
+            $extraImages=$raw['additional_images']??[];
+            if (!is_array($extraImages) || count($extraImages)>2) fail('تعداد تصاویر تکمیلی نامعتبر است.',422);
+            $extraBytes=0;
+            foreach ($extraImages as $extraImage) {
+                if (!is_string($extraImage) || strlen($extraImage)<60 || strlen($extraImage)>6000000 || !preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$#i',$extraImage,$extraParts)) fail('تصویر تکمیلی معتبر نیست.',422);
+                $decodedExtra=base64_decode($extraParts[2],true);
+                if ($decodedExtra===false || strlen($decodedExtra)>4500000) fail('حجم تصویر تکمیلی بیش از حد مجاز است.',422);
+                $extraInfo=@getimagesizefromstring($decodedExtra);
+                $extraMime=['jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][strtolower($extraParts[1])]??'';
+                if (!$extraInfo || ($extraInfo['mime']??'')!==$extraMime || (int)$extraInfo[0]<1 || (int)$extraInfo[1]<1 || (int)$extraInfo[0]>12000 || (int)$extraInfo[1]>12000 || (int)$extraInfo[0]*(int)$extraInfo[1]>40000000) fail('محتوای تصویر تکمیلی یا ابعاد آن معتبر نیست.',422);
+                $extraBytes+=strlen($extraImage);
+            }
+            if ($extraBytes>15000000 || strlen(json_string($raw))>16000000) fail('حجم تحلیل یا تصاویر تکمیلی بیش از حد مجاز است.',422);
             $q=$pdo->prepare("INSERT IGNORE INTO case_submissions(user_id,client_uid,crop,stage,diagnosis,note,image,raw_ai,status,created) VALUES(?,?,?,?,?,?,?,?,'pending',?)");
             $q->execute([$u['id'],$uid,$crop,$stage,$diagnosis,$note,$image,json_string($raw),now_ts()]);$added+=$q->rowCount();
         }
@@ -450,9 +506,12 @@ try {
         json_out(['total'=>$total,'by_crop'=>(object)$by,'pending'=>$pending]);
     }
     if ($method==='GET' && $uri==='/api/dataset') {
+        // The shared dataset is a learning corpus, not a case-management export.
+        // Keep only fields needed for matching approved examples; never expose
+        // submitter notes or full AI metadata (which may contain contextual details).
         auth_user();$limit=max(1,min((int)($_GET['limit']??100),500));
-        $q=db()->query("SELECT id,crop,stage,diagnosis,note,image,raw_ai,created FROM dataset ORDER BY created DESC LIMIT ".$limit);$rows=$q->fetchAll();
-        foreach($rows as &$r){$r['id']=(int)$r['id'];$r['raw_ai']=json_decode($r['raw_ai'],true)?:new stdClass();$r['created']=(int)$r['created'];}unset($r);
+        $q=db()->query("SELECT id,crop,stage,diagnosis,image,created FROM dataset ORDER BY created DESC LIMIT ".$limit);$rows=$q->fetchAll();
+        foreach($rows as &$r){$r['id']=(int)$r['id'];$r['created']=(int)$r['created'];}unset($r);
         json_out($rows);
     }
     if ($method==='DELETE' && preg_match('#^/api/dataset/(.+)$#',$uri,$m)) {
