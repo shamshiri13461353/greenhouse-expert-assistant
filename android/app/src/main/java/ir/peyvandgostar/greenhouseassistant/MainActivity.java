@@ -2,9 +2,11 @@ package ir.peyvandgostar.greenhouseassistant;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -14,11 +16,17 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.IOException;
+
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://expert-assistant-test.peyvandgostar.com/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraPhotoUri;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,21 +69,26 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = callback;
-                Intent chooser;
+                cameraPhotoUri = null;
+
                 try {
-                    chooser = params.createIntent();
-                } catch (Exception e) {
-                    chooser = new Intent(Intent.ACTION_GET_CONTENT);
-                    chooser.addCategory(Intent.CATEGORY_OPENABLE);
-                    chooser.setType("image/*");
-                    chooser.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                }
-                try {
+                    Intent galleryIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                    galleryIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    galleryIntent.setType("image/*");
+                    galleryIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                            params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+
+                    Intent chooser = Intent.createChooser(galleryIntent, "انتخاب تصویر");
+                    Intent cameraIntent = createCameraIntent();
+                    if (cameraIntent != null) {
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                    }
                     startActivityForResult(chooser, FILE_CHOOSER_REQUEST);
-                } catch (ActivityNotFoundException e) {
+                } catch (IOException | ActivityNotFoundException e) {
                     filePathCallback = null;
+                    cameraPhotoUri = null;
                     callback.onReceiveValue(null);
-                    Toast.makeText(MainActivity.this, "گالری یا انتخاب‌گر تصویر در دسترس نیست.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, "باز کردن دوربین یا گالری ممکن نشد.", Toast.LENGTH_LONG).show();
                 }
                 return true;
             }
@@ -89,13 +102,42 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Intent createCameraIntent() throws IOException {
+        Intent cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        if (cameraIntent.resolveActivity(getPackageManager()) == null) return null;
+
+        File cameraDirectory = new File(getCacheDir(), "camera");
+        if (!cameraDirectory.exists() && !cameraDirectory.mkdirs()) {
+            throw new IOException("Unable to create camera cache directory");
+        }
+        File photoFile = File.createTempFile("greenhouse_photo_", ".jpg", cameraDirectory);
+        cameraPhotoUri = FileProvider.getUriForFile(
+                this,
+                getPackageName() + ".fileprovider",
+                photoFile
+        );
+        cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, cameraPhotoUri);
+        cameraIntent.setClipData(ClipData.newRawUri("camera-photo", cameraPhotoUri));
+        cameraIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        return cameraIntent;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
-            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            Uri[] results = null;
+            if (resultCode == RESULT_OK) {
+                if (data != null) {
+                    results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                }
+                if ((results == null || results.length == 0) && cameraPhotoUri != null) {
+                    results = new Uri[]{cameraPhotoUri};
+                }
+            }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
+            cameraPhotoUri = null;
         }
     }
 
